@@ -17,8 +17,21 @@ namespace SmoothScroll
     static double g_freq;
     static LONGLONG g_last;
     static double g_ax, g_ay;
+    static double g_velocity[2];
+    static double g_deceleration;
     static double g_dt;
     static bool g_moved;
+
+    inline bool Coasting()
+    {
+        return g_velocity[0] || g_velocity[1];
+    }
+
+    inline void Stop()
+    {
+        g_velocity[0] = g_velocity[1] = 0.0;
+        g_ax = g_ay = 0.0;
+    }
 
     inline bool Available(DWORD setPos)
     {
@@ -31,7 +44,8 @@ namespace SmoothScroll
         return *(BYTE *)inputLocked || (tac && *(float *)(tac + kPanRate) != 0.0f);
     }
 
-    inline void Tick(DWORD instance, DWORD setPos, DWORD inputLocked, LONGLONG target)
+    inline void Tick(DWORD instance, DWORD setPos, DWORD inputLocked, LONGLONG target, const double drag[2],
+                     bool mayStart)
     {
         g_moved = false;
         void *tac = *(void **)instance;
@@ -50,18 +64,25 @@ namespace SmoothScroll
         g_last = target;
         if (dt > 0.05)
             dt = 0.05;
+        if (!Coasting() && PresentClock::g_period && dt > PresentClock::g_period / g_freq)
+            dt = PresentClock::g_period / g_freq;
 
         // Raw dt, matching Vinifera scrollext_hooks.cpp:223 and OpenTS scroll.cpp:546
         g_dt = dt;
 
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid != GetCurrentProcessId() || GameOwnsCamera(instance, inputLocked))
+        {
+            Stop();
+            return;
+        }
+
+        if (!mayStart && !Coasting())
+            return;
 
         int dx = 0, dy = 0;
-        if (pid == GetCurrentProcessId() &&
-            !GameOwnsCamera(instance, inputLocked) &&
-            !(GetAsyncKeyState(VK_CONTROL) & 0x8000) &&
-            !(GetAsyncKeyState(VK_MENU) & 0x8000))
+        if (!(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000))
         {
             if (GetAsyncKeyState('A') & 0x8000) --dx;
             if (GetAsyncKeyState('D') & 0x8000) ++dx;
@@ -69,19 +90,19 @@ namespace SmoothScroll
             if (GetAsyncKeyState('S') & 0x8000) ++dy;
         }
 
-        if (!dx && !dy)
+        double speed = ScrollSpeed::PixelsPerSecond();
+        double axis = dx && dy ? speed * 0.70710678 : speed;
+        double wanted[2] = {dx * axis + drag[0], dy * axis + drag[1]};
+        ScrollSpeed::EaseOut(g_velocity, wanted, g_deceleration, g_dt);
+        if (!Coasting())
         {
             g_ax = 0.0;
             g_ay = 0.0;
             return;
         }
 
-        double step = ScrollSpeed::PixelsPerSecond() * g_dt;
-        if (dx && dy)
-            step *= 0.70710678;
-
-        g_ax += dx * step;
-        g_ay += dy * step;
+        g_ax += g_velocity[0] * g_dt;
+        g_ay += g_velocity[1] * g_dt;
 
         int mx = (int)g_ax;
         int my = (int)g_ay;

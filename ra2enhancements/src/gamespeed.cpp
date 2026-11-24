@@ -206,16 +206,48 @@ static void FindScrollRenderer()
     g_scrollTickAt = (ScrollTickAtFn)GetProcAddress(scroll, "ScrollTickAt");
 }
 
+static const int kTimerSamples = 32;
+static LONGLONG g_timerLate[kTimerSamples];
+static int g_timerLateCount;
+static int g_timerLateNext;
+static LONGLONG g_timerMargin;
+
+static void RecordTimerLate(LONGLONG late)
+{
+    g_timerLate[g_timerLateNext] = late > 0 ? late : 0;
+    g_timerLateNext = (g_timerLateNext + 1) % kTimerSamples;
+    if (g_timerLateCount < kTimerSamples)
+        ++g_timerLateCount;
+    if (g_timerLateCount < 8)
+        return;
+    LONGLONG sorted[kTimerSamples];
+    memcpy(sorted, g_timerLate, sizeof(LONGLONG) * g_timerLateCount);
+    for (int i = 1; i < g_timerLateCount; ++i)
+        for (int j = i; j > 0 && sorted[j - 1] > sorted[j]; --j)
+        {
+            LONGLONG t = sorted[j];
+            sorted[j] = sorted[j - 1];
+            sorted[j - 1] = t;
+        }
+    LONGLONG margin = sorted[g_timerLateCount * 9 / 10];
+    g_timerMargin = margin < g_qpcFreq / 500 ? margin : g_qpcFreq / 500;
+}
+
 static void WaitUntil(LONGLONG wake, LARGE_INTEGER &now, bool precise)
 {
     LONGLONG remain = wake - now.QuadPart;
-    LONGLONG spin = precise ? g_qpcFreq / 4000 : 0;
+    LONGLONG spin = precise ? g_qpcFreq / 4000 + g_timerMargin : 0;
     if (g_paceTimer && remain > spin)
     {
         LARGE_INTEGER due;
         due.QuadPart = -((remain - spin) * 10000000 / g_qpcFreq);
+        LONGLONG expected = now.QuadPart + remain - spin;
         if (SetWaitableTimer(g_paceTimer, &due, 0, NULL, NULL, FALSE))
+        {
             WaitForSingleObject(g_paceTimer, INFINITE);
+            QueryPerformanceCounter(&now);
+            RecordTimerLate(now.QuadPart - expected);
+        }
     }
     while (QueryPerformanceCounter(&now), now.QuadPart < wake)
         YieldProcessor();
@@ -267,7 +299,7 @@ static void ScrollDrawsUntil(LONGLONG deadline, LARGE_INTEGER &now, PollFn poll)
         LONGLONG wake = due > now.QuadPart && due < deadline - cost ? due : deadline;
         if (poll && wake > now.QuadPart + g_qpcFreq / 500)
             wake = now.QuadPart + g_qpcFreq / 500;
-        WaitUntil(wake, now, wake == deadline);
+        WaitUntil(wake, now, wake == deadline || wake == due);
     }
 }
 

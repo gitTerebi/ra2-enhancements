@@ -4,7 +4,6 @@
 #include <math.h>
 #include <limits.h>
 #include "scrollspeed.h"
-#include "presentclock.h"
 #include "patchguard.h"
 
 namespace RightScroll
@@ -22,16 +21,20 @@ namespace RightScroll
         0x693440, 0x692FD2, 0x4A9840, 0x6937F6, 0x69381A,
         0x887640, 0x886FA0, 0xA8EB6C, 0x555A
     };
-    static const double kGain = 2.00;
+    static const double kGain = 1.25;
     static const Profile *g_profile;
-    static LONGLONG g_last;
-    static double g_frequency, g_scale;
     static double g_fraction[2];
     static double g_axis[2];
+    static double g_target[2];
     static int g_lastPoint[2] = {INT_MIN, INT_MIN};
 
     typedef void (__thiscall *UpdateFn)(void *, int *);
     typedef bool (__thiscall *ScrollFn)(void *, int, int *, bool);
+
+    inline double FullSpeed()
+    {
+        return ScrollSpeed::PixelsPerSecond() * kGain;
+    }
 
     static bool __fastcall Move(void *map, void *, int direction, int *distance, bool move)
     {
@@ -41,7 +44,10 @@ namespace RightScroll
         const int sign = (direction == 0 || direction == 6) ? -1 : 1;
         double &fraction = g_fraction[axis];
         if (*(int *)g_profile->method == 0)
-            fraction += sign * g_axis[axis] * ScrollSpeed::PixelsPerSecond() * g_scale * kGain;
+        {
+            g_target[axis] = sign * g_axis[axis] * FullSpeed();
+            return true;
+        }
         else
             // Distance-based drag modes retain pointer-relative movement, with
             // sensitivity driven by the same menu curve. Undo the native
@@ -59,16 +65,6 @@ namespace RightScroll
 
     static void __fastcall Update(void *map, void *, int *point)
     {
-        LONGLONG target = PresentClock::CameraTarget(PresentClock::Now());
-        if (!*(BYTE *)((BYTE *)map + g_profile->captureOffset - 2))
-        {
-            g_last = 0;
-            g_fraction[0] = g_fraction[1] = 0;
-        }
-        double dt = g_last ? (target - g_last) / g_frequency : 0.0;
-        g_last = target;
-        if (dt > 0.05) dt = 0.05;
-        g_scale = dt;
         int *anchor = (int *)((BYTE *)map + g_profile->captureOffset - 10);
         double dx = (double)point[0] - anchor[0];
         double dy = (double)point[1] - anchor[1];
@@ -77,27 +73,43 @@ namespace RightScroll
         g_axis[1] = length ? fabs(dy) / length : 0;
         g_lastPoint[0] = point[0];
         g_lastPoint[1] = point[1];
+        g_target[0] = g_target[1] = 0;
         ((UpdateFn)g_profile->update)(map, point);
     }
 
-    inline bool Tick(DWORD mapAddress, DWORD tacticalInstance)
+    inline bool Dragging(DWORD mapAddress)
     {
         if (!g_profile)
             return false;
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-        if (pid != GetCurrentProcessId() ||
-            !(GetAsyncKeyState(VK_RBUTTON) & 0x8000) ||
-            (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ||
-            *(BYTE *)(mapAddress + g_profile->captureOffset) != 1)
+        return pid == GetCurrentProcessId() && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000) &&
+               (GetAsyncKeyState(VK_RBUTTON) & 0x8000) &&
+               *(BYTE *)(mapAddress + g_profile->captureOffset) == 1;
+    }
+
+    inline bool Wanted(DWORD mapAddress, double velocity[2])
+    {
+        velocity[0] = velocity[1] = 0;
+        if (!Dragging(mapAddress) || *(int *)g_profile->method != 0)
         {
-            g_last = 0;
-            g_fraction[0] = g_fraction[1] = 0;
+            g_target[0] = g_target[1] = 0;
+            return false;
+        }
+        velocity[0] = g_target[0];
+        velocity[1] = g_target[1];
+        return true;
+    }
+
+    inline bool Sample(DWORD mapAddress, DWORD tacticalInstance)
+    {
+        if (!Dragging(mapAddress))
+        {
             g_lastPoint[0] = g_lastPoint[1] = INT_MIN;
             return false;
         }
-        void *mouse = *(void **)g_profile->mouse;
         BYTE *tactical = *(BYTE **)tacticalInstance;
+        void *mouse = *(void **)g_profile->mouse;
         if (!mouse || !tactical)
             return false;
         typedef int *(__thiscall *GetPointFn)(void *, int *);
@@ -126,9 +138,6 @@ namespace RightScroll
         for (int i = 0; i < 3; ++i)
             if (!WriteCall(sites[i], (const void *)replacements[i]))
                 return false;
-        LARGE_INTEGER frequency;
-        QueryPerformanceFrequency(&frequency);
-        g_frequency = (double)frequency.QuadPart;
         g_profile = &p;
         return true;
     }

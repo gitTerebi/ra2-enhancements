@@ -12,6 +12,7 @@ namespace PresentClock
     static LONGLONG g_anchor;
     static LONGLONG g_refreshedAt;
     static LONGLONG g_renderedTarget;
+    static LONGLONG g_drawFrom;
     static HRESULT(WINAPI *g_getTiming)(HWND, DWM_TIMING_INFO *);
     static bool g_monitorChecked;
     static bool g_fixedPeriod;
@@ -101,6 +102,7 @@ namespace PresentClock
     static CostMedian g_tickCost;
     static CostMedian g_freshCost;
     static CostMedian g_reuseCost;
+    static CostMedian g_logicTailCost;
 
     inline LONGLONG Median(const LONGLONG *samples, int count)
     {
@@ -160,7 +162,12 @@ namespace PresentClock
     inline LONGLONG CameraTarget(LONGLONG now)
     {
         if (now >= g_renderedTarget)
-            g_renderedTarget = Target(now) + (g_divisor - 1) * g_period;
+        {
+            LONGLONG next = Target(now) + (g_divisor - 1) * g_period;
+            if (next - g_renderedTarget < g_period / 2)
+                next += g_period;
+            g_renderedTarget = next;
+        }
         return g_renderedTarget;
     }
 
@@ -171,8 +178,39 @@ namespace PresentClock
             return target;
         LONGLONG shown = Target(now + cost.value + (LONGLONG)(g_period * kUploadPhaseAfterVBlank) - g_freq / 2000);
         if (shown > target)
+        {
             g_renderedTarget = target = shown;
+            g_drawFrom = shown - g_period;
+        }
         return target;
+    }
+
+    inline LONGLONG WaitToDraw()
+    {
+        LONGLONG from = Now(), now = from;
+        while (g_drawFrom && now < g_drawFrom)
+        {
+            YieldProcessor();
+            now = Now();
+        }
+        g_drawFrom = 0;
+        return now - from;
+    }
+
+    inline LONGLONG MidFrameDue(LONGLONG now, LONGLONG &target)
+    {
+        if (now < g_renderedTarget)
+            return g_renderedTarget;
+        if (!g_freshCost.value || !g_reuseCost.value)
+            return MAXLONGLONG;
+        LONGLONG upload = (LONGLONG)(g_period * kUploadPhaseAfterVBlank);
+        target = Target(now) + (g_divisor - 1) * g_period;
+        LONGLONG from = target - upload - g_freshCost.value - g_logicTailCost.value;
+        if (now < from)
+            return from;
+        if (now + g_reuseCost.value + upload - g_freq / 2000 >= target)
+            return target;
+        return now;
     }
 
     inline LONGLONG TickAt(LONGLONG deadline)

@@ -15,6 +15,10 @@ namespace FrameReuse
     static const DWORD kStageEndCall = 0x006D492B;
     static const DWORD kOreGlitter = 0x006D7840;
     static const DWORD kFootDraw = 0x006D9070;
+    static const DWORD kTipDrawSlot = 0x007F74D4;
+    static const DWORD kTipDraw = 0x00478E30;
+    static const DWORD kHoverSet = 0x004AAEEC;
+    static const DWORD kHoverDraw = 0x006F5E37;
     static const int kMarginX = 0x168;
     static const int kMarginY = 0xB4;
 
@@ -23,6 +27,11 @@ namespace FrameReuse
     typedef int (__thiscall *IntFn)(void *);
 
     static bool g_scrollFrame;
+    static void *g_hoverObject;
+    static void *g_prevHover;
+    static bool g_hoverHooked;
+    static bool g_midLogic;
+    static bool g_prevMid;
     static bool g_scrollInput;
     static bool g_installed;
     static BYTE g_cull;
@@ -39,7 +48,9 @@ namespace FrameReuse
     static int g_prevView[4];
     static int g_prevX, g_prevY;
     static long g_checked, g_differed, g_scrollFrames;
-    static long g_declined[6];
+    static long g_declined[8];
+    static long g_tipDraws, g_tipDrawsAtSnapshot;
+    static bool g_prevHasTip;
     static bool g_loggedGeometry;
 
     inline bool Fresh()
@@ -58,6 +69,24 @@ namespace FrameReuse
                (y >= g_stripY0 - kMarginY && y <= g_stripY1 + kMarginY);
     }
 
+    inline int DeclineReason(const BYTE *surface, bool midLogic)
+    {
+        const int *view = (const int *)kViewBounds;
+        return !g_prevValid ? 0
+               : g_prevFrame != *(DWORD *)kFrame || (g_prevMid && !midLogic) ? 1
+               : surface && (*(int *)(surface + 4) != g_prevSurfaceW || *(int *)(surface + 8) != g_prevSurfaceH) ? 2
+               : memcmp(g_prevView, view, sizeof(g_prevView)) != 0 ? 3
+               : (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ? 4
+               : g_prevHasTip ? 6
+               : g_prevHover != g_hoverObject ? 7
+               : -1;
+    }
+
+    inline bool MidLogicReusable()
+    {
+        return Tactical() && DeclineReason(NULL, true) < 0;
+    }
+
     static void __cdecl OnObjects()
     {
         g_reuse = false;
@@ -69,15 +98,10 @@ namespace FrameReuse
             return;
         if (++g_scrollFrames % 1000 == 0)
             SpeedLog("  frame reuse: %ld scroll frames, %ld reused, %ld differed; declined: no previous %ld, "
-                     "new frame %ld, surface size %ld, view %ld, mouse %ld, far %ld",
+                     "new frame %ld, surface size %ld, view %ld, mouse %ld, far %ld, tooltip %ld, hover %ld",
                      g_scrollFrames, g_checked, g_differed, g_declined[0], g_declined[1], g_declined[2],
-                     g_declined[3], g_declined[4], g_declined[5]);
-        int reason = !g_prevValid ? 0
-                     : g_prevFrame != *(DWORD *)kFrame ? 1
-                     : *(int *)(surface + 4) != g_prevSurfaceW || *(int *)(surface + 8) != g_prevSurfaceH ? 2
-                     : memcmp(g_prevView, view, sizeof(g_prevView)) != 0 ? 3
-                     : (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ? 4
-                     : -1;
+                     g_declined[3], g_declined[4], g_declined[5], g_declined[6], g_declined[7]);
+        int reason = DeclineReason(surface, g_midLogic);
         int w = view[2], h = view[3];
         g_dx = *(int *)(tac + 0xB0) - g_prevX;
         g_dy = *(int *)(tac + 0xB4) - g_prevY;
@@ -109,6 +133,8 @@ namespace FrameReuse
         BYTE *tac = Tactical();
         const int *view = (const int *)kViewBounds;
         g_prevValid = false;
+        g_prevHasTip = g_tipDraws != g_tipDrawsAtSnapshot;
+        g_tipDrawsAtSnapshot = g_tipDraws;
         if (!surface || !tac || !(g_scrollInput || g_scrollFrame))
             return;
         void **vt = *(void ***)surface;
@@ -161,12 +187,21 @@ namespace FrameReuse
             memcpy(g_prev + r * w, (WORD *)(bits + (y0 + r) * pitch) + x0, w * sizeof(WORD));
         ((UnlockFn)vt[0x60 / 4])(surface);
         g_prevValid = true;
+        g_prevMid = g_midLogic;
+        g_prevHover = g_hoverObject;
         g_prevSurfaceW = *(int *)(surface + 4);
         g_prevSurfaceH = *(int *)(surface + 8);
         g_prevFrame = *(DWORD *)kFrame;
         memcpy(g_prevView, view, sizeof(g_prevView));
         g_prevX = *(int *)(tac + 0xB0);
         g_prevY = *(int *)(tac + 0xB4);
+    }
+
+    static void __fastcall TipDraw(void *tips, void *, void *tip)
+    {
+        ++g_tipDraws;
+        typedef void (__thiscall *DrawFn)(void *, void *);
+        ((DrawFn)kTipDraw)(tips, tip);
     }
 
     static __declspec(naked) void ObjectsStub()
@@ -191,6 +226,31 @@ namespace FrameReuse
             popfd
             popad
             push 0x006D7840
+            ret
+        }
+    }
+
+    static __declspec(naked) void HoverStub()
+    {
+        __asm {
+            mov byte ptr [edi + 0x431], 1
+            mov dword ptr [g_hoverObject], edi
+            push 0x004AAEF3
+            ret
+        }
+    }
+
+    static __declspec(naked) void HoverDrawStub()
+    {
+        __asm {
+            mov al, byte ptr [ebp + 0x431]
+            test al, al
+            jnz done
+            cmp ebp, dword ptr [g_hoverObject]
+            jne done
+            mov al, 1
+        done:
+            push 0x006F5E3D
             ret
         }
     }
@@ -226,10 +286,22 @@ namespace FrameReuse
     inline void Install()
     {
         static const BYTE footDraw[6] = {0x8B, 0x16, 0x8D, 0x44, 0x24, 0x18};
+        static const BYTE hoverSet[7] = {0xC6, 0x87, 0x31, 0x04, 0x00, 0x00, 0x01};
+        static const BYTE hoverDraw[8] = {0x8A, 0x85, 0x31, 0x04, 0x00, 0x00, 0x84, 0xC0};
+        static const DWORD tipDraw = kTipDraw;
         if (!CallGoesTo(kObjectsCall, kDrawObjects) || !CallGoesTo(kStageEndCall, kOreGlitter) ||
-            !BytesAt(kFootDraw, footDraw, sizeof(footDraw)))
+            !BytesAt(kFootDraw, footDraw, sizeof(footDraw)) ||
+            !BytesAt(kTipDrawSlot, (const BYTE *)&tipDraw, sizeof(tipDraw)))
             return;
+        if (BytesAt(kHoverSet, hoverSet, sizeof(hoverSet)) && BytesAt(kHoverDraw, hoverDraw, sizeof(hoverDraw)))
+        {
+            WriteJmp(kHoverSet, HoverStub, sizeof(hoverSet));
+            WriteJmp(kHoverDraw, HoverDrawStub, 6);
+            g_hoverHooked = true;
+        }
         g_check = DdrawIniFlag("framereusecheck");
+        const DWORD hook = (DWORD)TipDraw;
+        WriteBytes(kTipDrawSlot, (const BYTE *)&hook, sizeof(hook));
         WriteCall(kObjectsCall, ObjectsStub);
         WriteCall(kStageEndCall, StageEndStub);
         WriteJmp(kFootDraw, FootStub, sizeof(footDraw));

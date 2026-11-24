@@ -45,38 +45,104 @@ static void CamTrace(int source, LONGLONG start, bool moved)
         fflush(g_camTrace);
 }
 
-// Called on the game thread by RA2Enhancements while its simulation timer waits.
 // Do not dispatch Map input here: that can consume commands or open modal dialogs.
-extern "C" __declspec(dllexport) void __cdecl RenderScrollFrame()
+static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool midLogic)
 {
-    if (!g_scrollHooked || g_rendering)
-        return;
     g_rendering = true;
-    LONGLONG start = PresentClock::Now();
-    bool fresh = FrameReuse::g_installed && FrameReuse::Fresh();
-    SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked,
-                       fresh ? PresentClock::ShownTarget(start, PresentClock::g_freshCost)
-                             : PresentClock::CameraTarget(start));
-    bool rightMoved = RightScroll::Tick(g_game->mapInstance, g_game->tacticalInstance);
+    bool rightMoved = RightScroll::Sample(g_game->mapInstance, g_game->tacticalInstance);
+    double drag[2];
+    bool dragging = RightScroll::Wanted(g_game->mapInstance, drag);
+    if (!target)
+        target = fresh ? PresentClock::ShownTarget(start, PresentClock::g_freshCost) : PresentClock::CameraTarget(start);
+    SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked, target, drag, true);
     bool moved = SmoothScroll::g_moved || rightMoved;
     if (moved)
     {
         void *tactical = *(void **)g_game->tacticalInstance;
         void *map = (void *)g_game->mapInstance;
         typedef void (__thiscall *Method)(void *);
+        LONGLONG waited = PresentClock::WaitToDraw();
         FrameReuse::g_scrollFrame = true;
+        FrameReuse::g_midLogic = midLogic;
         // Original idle-render sequence at RA2 540A61 / YR 55E261.
         (*(Method **)tactical)[0x5C / 4](tactical);
         // GScreenClass::DrawOnTop renders layers and presents the complete scene.
         (*(Method **)map)[0x3C / 4](map);
-        FrameReuse::g_scrollFrame = false;
-        LONGLONG cost = PresentClock::Now() - start;
+        FrameReuse::g_scrollFrame = FrameReuse::g_midLogic = false;
+        LONGLONG cost = PresentClock::Now() - start - waited;
         PresentClock::RecordCost(cost, start);
         if (FrameReuse::g_installed)
             PresentClock::AddCost(fresh ? PresentClock::g_freshCost : PresentClock::g_reuseCost, cost);
     }
-    CamTrace(rightMoved ? 2 : 0, start, moved);
+    CamTrace(midLogic ? 4 : dragging || rightMoved ? 2 : 0, start, moved);
     g_rendering = false;
+}
+
+extern "C" __declspec(dllexport) void __cdecl RenderScrollFrame()
+{
+    if (!g_scrollHooked || g_rendering)
+        return;
+    DrawCameraFrame(PresentClock::Now(), 0, FrameReuse::g_installed && FrameReuse::Fresh(), false);
+}
+
+static bool g_midHooked;
+static bool g_midArmed;
+static LONGLONG g_midAt;
+static LONGLONG g_loopLast;
+
+static void __cdecl MidLogicFrame()
+{
+    if (!g_midArmed || g_rendering)
+        return;
+    LONGLONG now = PresentClock::Now();
+    g_loopLast = now;
+    if (now < g_midAt)
+        return;
+    LONGLONG target = 0;
+    LONGLONG due = PresentClock::MidFrameDue(now, target);
+    if (due > now)
+    {
+        g_midAt = due;
+        return;
+    }
+    if (!FrameReuse::MidLogicReusable())
+    {
+        g_midArmed = false;
+        g_loopLast = 0;
+        return;
+    }
+    PresentClock::g_renderedTarget = target;
+    DrawCameraFrame(now, target, false, true);
+}
+
+static const DWORD kLogicLoopNext = 0x0055B613;
+
+static __declspec(naked) void MidLogicStub()
+{
+    __asm {
+        push ecx
+        push edx
+        call MidLogicFrame
+        pop edx
+        pop ecx
+        mov eax, dword ptr [edi + 0x10]
+        inc esi
+        cmp esi, eax
+        jge done
+        push 0x0055B608
+        ret
+    done:
+        push 0x0055B61B
+        ret
+    }
+}
+
+static void InstallMidLogic()
+{
+    static const BYTE loopNext[6] = {0x8B, 0x47, 0x10, 0x46, 0x3B, 0xF0};
+    static const BYTE loopBack[2] = {0x7C, 0xED};
+    if (BytesAt(kLogicLoopNext, loopNext, sizeof(loopNext)) && BytesAt(kLogicLoopNext + 6, loopBack, sizeof(loopBack)))
+        WriteJmp(kLogicLoopNext, MidLogicStub, sizeof(loopNext));
 }
 
 static bool ScrollInputActive()
@@ -88,6 +154,8 @@ static bool ScrollInputActive()
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId())
         return false;
+    if (SmoothScroll::Coasting())
+        return true;
     if (RightScroll::g_profile && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) &&
         *(BYTE *)(g_game->mapInstance + RightScroll::g_profile->captureOffset) == 1)
         return true;
@@ -97,6 +165,11 @@ static bool ScrollInputActive()
 
 extern "C" __declspec(dllexport) LONGLONG __cdecl ScrollRenderDue(LONGLONG now)
 {
+    if (g_loopLast)
+    {
+        PresentClock::AddCost(PresentClock::g_logicTailCost, now - g_loopLast);
+        g_loopLast = 0;
+    }
     FrameReuse::g_scrollInput = g_scrollHooked && ScrollInputActive();
     if (!FrameReuse::g_scrollInput)
         return MAXLONGLONG;
@@ -126,9 +199,13 @@ extern "C" __declspec(noinline) void __cdecl ScrollTickC(void *map, DWORD caller
         DrawProfiler::StartOnThisThread(&g_rendering);
         LONGLONG start = PresentClock::Now();
         bool tick = caller == kTickInputReturn;
+        if (tick)
+            FrameReuse::g_hoverObject = NULL;
+        double drag[2];
+        RightScroll::Wanted(g_game->mapInstance, drag);
         SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked,
                            tick ? PresentClock::ShownTarget(start, PresentClock::g_tickCost)
-                                : PresentClock::CameraTarget(start));
+                                : PresentClock::CameraTarget(start), drag, false);
         g_tickStart = tick ? start : 0;
         g_tickMoved = SmoothScroll::g_moved;
         CamTrace(1, start, SmoothScroll::g_moved);
@@ -141,11 +218,16 @@ static const DWORD kRender = 0x004F4480;
 static void __fastcall TickRender(void *map, void *)
 {
     typedef void (__thiscall *Method)(void *);
+    LONGLONG waited = PresentClock::WaitToDraw();
+    FrameReuse::g_scrollFrame = FrameReuse::g_installed && FrameReuse::g_hoverHooked && FrameReuse::g_scrollInput;
     ((Method)kRender)(map);
+    FrameReuse::g_scrollFrame = false;
+    g_midArmed = g_midHooked && FrameReuse::g_scrollInput;
+    g_midAt = g_loopLast = 0;
     if (g_tickStart)
     {
         if (g_tickMoved)
-            PresentClock::AddCost(PresentClock::g_tickCost, PresentClock::Now() - g_tickStart);
+            PresentClock::AddCost(PresentClock::g_tickCost, PresentClock::Now() - g_tickStart - waited);
         CamTrace(3, g_tickStart, g_tickMoved);
     }
     g_tickStart = 0;
@@ -223,6 +305,8 @@ static void InstallAll()
         bool frames = InstallPatch("frame reuse", FrameReuse::Install);
         FrameReuse::g_installed = frames;
         SpeedLog("  frame reuse %s%s", frames ? "ready" : "off", FrameReuse::g_check ? ", checking only" : "");
+        g_midHooked = frames && tick && InstallPatch("mid-logic frames", InstallMidLogic);
+        SpeedLog("  mid-logic frames %s", g_midHooked ? "ready" : "off");
         bool filter = InstallPatch("tree and building filter", LayerFilter::Install);
         SpeedLog("  tree and building filter %s%s", filter ? "ready" : "off", LayerFilter::g_check ? ", checking only" : "");
     }
