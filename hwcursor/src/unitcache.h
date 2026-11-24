@@ -13,6 +13,7 @@ namespace UnitCache
     static const DWORD kPartBlit = 0x00707736;
     static const DWORD kPartBlitTarget = 0x00437A10;
     static const DWORD kCopyCall = 0x0073C1A5;
+    static const DWORD kUniqueId = 0x10;
 
     struct Entry
     {
@@ -62,7 +63,7 @@ namespace UnitCache
         g_lastFrame = frame;
         g_unit = unit;
         Entry &e = Slot(unit);
-        g_hit = e.unit == unit && e.id == *(DWORD *)(unit + 4) && e.frame == frame &&
+        g_hit = e.unit == unit && e.id == *(DWORD *)(unit + kUniqueId) && e.frame == frame &&
                 e.generation == g_generation ? &e : NULL;
         g_skip = g_hit && !g_check;
     }
@@ -120,7 +121,7 @@ namespace UnitCache
             memcpy(e.pixels + y * dirty[2], px + (dirty[1] + y) * 256 + dirty[0], dirty[2]);
         memcpy(e.rect, dirty, sizeof(e.rect));
         e.unit = unit;
-        e.id = *(DWORD *)(unit + 4);
+        e.id = *(DWORD *)(unit + kUniqueId);
         e.frame = *(DWORD *)kFrame;
         e.generation = g_generation;
     }
