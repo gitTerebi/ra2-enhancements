@@ -180,7 +180,7 @@ VoxelStagingDirtyRect,global,,0xb1cfc0,RectangleStruct,understood,unitcache.h,kD
 VoxelStagingSurface,global,,0xb1d13c,BSurface*,understood,unitcache.h,kStaging: 8-bit staging surface (pitch 256) the unit's voxel parts are drawn into; pixels via +0x14. Name unverified. gamemd only
 NetworkEvent.Kind,field,0x0,0x0,BYTE,understood,healerescort.cpp,event[0]; YRpp NetworkEvent.Kind
 NetworkEvent.HouseIndex,field,0x2,0x2,BYTE,understood,healerescort.cpp,event[2]; YRpp NetworkEvent.HouseIndex
-AbstractClass.IRTTITypeInfoVtbl,field,,0x4,void*,seen,unitcache.h,"unitcache stores *(unit+4) as the cache id to catch a reused pointer. YRpp puts the IRTTITypeInfo vtable at +4 and UniqueID at +0x10, so this value is likely the same for every unit, unverified"
+AbstractClass.UniqueID,field,,0x10,DWORD,understood,unitcache.h,"kUniqueId; unitcache stores it as the cache id to catch a unit pointer reused by a new unit. YRpp: +0 to +0xC are the four interface vtable pointers, UniqueID is +0x10 and AbstractFlags +0x14"
 CommandClass.vt_GetName,field,0x4,0x4,__thiscall const char*(CommandClass*),understood,commands.cpp,vtable[1]; used to find a stock command by name. Slot 0 is the destructor
 ConvertClass.BytesPerPixel,field,0x4,0x4,int,understood,gameprofile.h;hwcursor.cpp,"Must be 2 for the hardware cursor; offset from the ConvertClass struct in gameprofile.h, matches YRpp"
 DynamicVectorClass.Items,field,0x4,0x4,T *,understood,quicksave.cpp,"Our GameVector layout: vtable, items, capacity, two bools, count."
