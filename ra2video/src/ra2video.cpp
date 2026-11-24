@@ -238,7 +238,7 @@ static BOOL CALLBACK FindGameTitle(HWND hwnd, LPARAM lp)
     {
         size_t n = strlen(kTitles[i]);
         if ((size_t)len >= n && strncmp(title, kTitles[i], n) == 0 &&
-            (title[n] == 0 || strncmp(title + n, "   [ speed ", 11) == 0))
+            (title[n] == 0 || strncmp(title + n, "  [x", 4) == 0))
         {
             *(HWND *)lp = hwnd;
             return FALSE;

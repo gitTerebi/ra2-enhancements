@@ -17,15 +17,21 @@ struct SpeedProfile
     DWORD netDelay;
     TimeGetTimeFn *timeGetTime;
     DWORD netPoll;
+    DWORD messageList;
+    DWORD addMessage;
+    DWORD playerPtr;
+    DWORD playerColor;
 };
 
-// Phobos src/Misc/Hooks.Gamespeed.cpp:11 hooks 0x69BAE7 and 0x55E160; 0x55D78D is delaySite.
+// Phobos src/Misc/Hooks.Gamespeed.cpp:11 hooks 0x69BAE7 and 0x55E160; 0x55D78C is delaySite.
 // gameMode is read by the pacer itself at 55E197 / 540997; YRpp SessionClass.h:54.
 static const SpeedProfile kSpeeds[] = {
     {"gamemd", 0x00A8EB60, {0x0055D774, 0x0069BAE7}, 0x0055D78C, 0x0055E160, 0x00887350, 0x00A8B238,
-     0x00887328, 0x00887330, (TimeGetTimeFn *)0x007E1530, 0x0048D080},
+     0x00887328, 0x00887330, (TimeGetTimeFn *)0x007E1530, 0x0048D080,
+     0x00A8BC60, 0x005D3BA0, 0x00A83D4C, 0x16054},
     {"game", 0x00A40B18, {0x0053FFE4, 0x00672E17}, 0x0053FFFC, 0x00540960, 0x00839998, 0x00A3D298,
-     0x00839970, 0x00839978, (TimeGetTimeFn *)0x0079A524, 0x00481FB0},
+     0x00839970, 0x00839978, (TimeGetTimeFn *)0x0079A524, 0x00481FB0,
+     0x00A3DC70, 0x005B4DA0, 0x00A35DB4, 0x15F40},
 };
 
 static const SpeedProfile *g_speed;
@@ -40,13 +46,13 @@ struct SpeedStep
 
 // RA2 paces frames in whole 60Hz ticks: OpenTS mainloop.cpp:295 and mainloop.cpp:610
 static const SpeedStep kSteps[] = {
-    {30, "1.00x  30fps"},
-    {35, "1.17x  35fps"},
-    {40, "1.33x  40fps"},
-    {45, "1.50x  45fps"},
-    {48, "1.60x  48fps"},
-    {50, "1.67x  50fps"},
-    {60, "2.00x  60fps"},
+    {30, "x1"},
+    {35, "x1.17"},
+    {40, "x1.33"},
+    {45, "x1.5"},
+    {48, "x1.6"},
+    {50, "x1.67"},
+    {60, "x2"},
 };
 
 enum { STEP_DEFAULT = 3 };
@@ -81,33 +87,20 @@ static void SaveStep()
 }
 
 static bool g_prevDown[2];
-static HWND g_wnd;
-static char g_baseTitle[160];
 
-static BOOL CALLBACK FindGameWindow(HWND h, LPARAM lp)
-{
-    DWORD pid = 0;
-    GetWindowThreadProcessId(h, &pid);
-    if (pid != GetCurrentProcessId() || !IsWindowVisible(h) || GetWindow(h, GW_OWNER))
-        return TRUE;
-    *(HWND *)lp = h;
-    return FALSE;
-}
+typedef void *(__thiscall *AddMessageFn)(void *list, const wchar_t *name, int id, const wchar_t *text, int color,
+                                         int printType, int frames, bool flag);
 
 static void ShowStep()
 {
-    if (!g_wnd || !IsWindow(g_wnd))
-    {
-        g_wnd = NULL;
-        EnumWindows(FindGameWindow, (LPARAM)&g_wnd);
-        if (!g_wnd)
-            return;
-        if (!g_baseTitle[0])
-            GetWindowTextA(g_wnd, g_baseTitle, sizeof(g_baseTitle) - 40);
-    }
-    char title[224];
-    wsprintfA(title, "%s   [ speed %s ]", g_baseTitle, kSteps[g_step].label);
-    SetWindowTextA(g_wnd, title);
+    if (!g_speed)
+        return;
+    // Same arguments as the stock calls at gamemd 0x430D2C and game 0x42E4FC.
+    const BYTE *player = *(const BYTE **)g_speed->playerPtr;
+    int color = player ? *(const int *)(player + g_speed->playerColor) : 0;
+    wchar_t text[48];
+    wsprintfW(text, L"Game speed %S", kSteps[g_step].label);
+    ((AddMessageFn)g_speed->addMessage)((void *)g_speed->messageList, NULL, 0, text, color, 0x4046, 225, false);
 }
 
 static bool GameFocused()
@@ -124,7 +117,7 @@ void StepSpeed(int dir)
     {
         g_step = next;
         SaveStep();
-        SpeedLog("  step -> %s (%d fps)", kSteps[g_step].label, kSteps[g_step].fps);
+        SpeedLog("  step -> %s", kSteps[g_step].label);
     }
     ShowStep();
 }
