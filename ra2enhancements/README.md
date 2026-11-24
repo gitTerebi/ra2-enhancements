@@ -24,10 +24,17 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   move. Now every healer in the selection (any vehicle or infantry whose weapon does negative
   damage) gets Area Guard anchored on an armed unit from the same selection, the same order
   as a Ctrl+Alt escort. Healers are spread evenly across the width of the army, so each
-  armed unit gets its share and each healer stays on its own flank. This covers normal
+  armed unit gets its share and each healer stays on its own flank. Flanks are worked out again
+  when the selection changes or an order turns more than 45 degrees from the one that set
+  them, and a healer whose unit stays the same gets no new order. This covers normal
   attacks, force attack on buildings and units, force fire on empty ground, and move orders
-  to the ground. A move with no armed unit in the selection stays a plain move. The escort
-  order goes out as a normal network event, so it also works in multiplayer.
+  to the ground. A move with no armed unit in the selection stays a plain move. In waypoint
+  mode (Z) healers take the stock waypoint orders. A healer cannot attack, so those orders put
+  it on its own path, and the game's check that every selected unit is on the same path now
+  compares only the armed units. When the path starts, healers do not follow their own path.
+  Every selected healer gets the same escort instead, with flanks set by the last waypoint. A
+  path with no armed unit on it runs as in the stock game. The escort order goes out as a
+  normal network event, so it also works in multiplayer.
 - **Spawner units fight on Guard Area.** Units with `CanPassiveAquire=no` never pick their
   own targets. Now your own spawner units (any unit with `Spawns=`) pick targets while they
   are on Guard Area (the Guard Area key, G by default). In stock RA2 that is the Aircraft
