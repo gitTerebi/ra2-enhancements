@@ -27,6 +27,7 @@ namespace FrameReuse
     typedef int (__thiscall *IntFn)(void *);
 
     static bool g_scrollFrame;
+    static int g_lastReason = -2;
     static void *g_hoverObject;
     static void *g_prevHover;
     static bool g_hoverHooked;
@@ -107,6 +108,7 @@ namespace FrameReuse
         g_dy = *(int *)(tac + 0xB4) - g_prevY;
         if (reason < 0 && (abs(g_dx) >= w / 2 || abs(g_dy) >= h / 2))
             reason = 5;
+        g_lastReason = reason;
         if (reason >= 0)
         {
             ++g_declined[reason];

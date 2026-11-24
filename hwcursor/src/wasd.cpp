@@ -12,6 +12,7 @@ static const GameProfile *g_game;
 static bool g_scrollHooked;
 static DWORD g_scrollResume;
 static bool g_rendering;
+static volatile DWORD g_frameStart;
 static LONGLONG g_tickStart;
 static bool g_tickMoved;
 static FILE *g_camTrace;
@@ -26,7 +27,7 @@ static void OpenCamTrace()
     if (!g_camTrace)
         return;
     setvbuf(g_camTrace, NULL, _IOFBF, 1 << 20);
-    fprintf(g_camTrace, "source,start,end,x,y,moved,divisor,target\n");
+    fprintf(g_camTrace, "source,start,end,x,y,moved,divisor,target,reuse\n");
 }
 
 static void CamTrace(int source, LONGLONG start, bool moved)
@@ -38,9 +39,10 @@ static void CamTrace(int source, LONGLONG start, bool moved)
         return;
     LARGE_INTEGER end;
     QueryPerformanceCounter(&end);
-    fprintf(g_camTrace, "%d,%lld,%lld,%d,%d,%d,%d,%lld\n", source, start, end.QuadPart,
+    fprintf(g_camTrace, "%d,%lld,%lld,%d,%d,%d,%d,%lld,%d\n", source, start, end.QuadPart,
             *(int *)(tac + 0xD64), *(int *)(tac + 0xD68), moved ? 1 : 0,
-            PresentClock::g_divisor, PresentClock::g_renderedTarget);
+            PresentClock::g_divisor, PresentClock::g_renderedTarget, FrameReuse::g_lastReason);
+    FrameReuse::g_lastReason = -2;
     if (++g_camTraceLines % 1000 == 0)
         fflush(g_camTrace);
 }
@@ -64,11 +66,13 @@ static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool mi
         LONGLONG waited = PresentClock::WaitToDraw();
         FrameReuse::g_scrollFrame = true;
         FrameReuse::g_midLogic = midLogic;
+        g_frameStart = (DWORD)PresentClock::Now();
         // Original idle-render sequence at RA2 540A61 / YR 55E261.
         (*(Method **)tactical)[0x5C / 4](tactical);
         // GScreenClass::DrawOnTop renders layers and presents the complete scene.
         (*(Method **)map)[0x3C / 4](map);
         FrameReuse::g_scrollFrame = FrameReuse::g_midLogic = false;
+        g_frameStart = 0;
         LONGLONG cost = PresentClock::Now() - start - waited;
         PresentClock::RecordCost(cost, start);
         if (FrameReuse::g_installed)
@@ -196,7 +200,7 @@ extern "C" __declspec(noinline) void __cdecl ScrollTickC(void *map, DWORD caller
 {
     if (map == (void *)g_game->mapInstance)
     {
-        DrawProfiler::StartOnThisThread(&g_rendering);
+        DrawProfiler::StartOnThisThread(&g_frameStart);
         LONGLONG start = PresentClock::Now();
         bool tick = caller == kTickInputReturn;
         if (tick)
@@ -220,7 +224,9 @@ static void __fastcall TickRender(void *map, void *)
     typedef void (__thiscall *Method)(void *);
     LONGLONG waited = PresentClock::WaitToDraw();
     FrameReuse::g_scrollFrame = FrameReuse::g_installed && FrameReuse::g_hoverHooked && FrameReuse::g_scrollInput;
+    g_frameStart = (DWORD)PresentClock::Now();
     ((Method)kRender)(map);
+    g_frameStart = 0;
     FrameReuse::g_scrollFrame = false;
     g_midArmed = g_midHooked && FrameReuse::g_scrollInput;
     g_midAt = g_loopLast = 0;

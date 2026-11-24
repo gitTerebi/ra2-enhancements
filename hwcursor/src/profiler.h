@@ -9,7 +9,7 @@ namespace DrawProfiler
     static volatile LONG g_started;
     static HANDLE g_target;
     static DWORD g_stackBase;
-    static const bool *g_inScroll;
+    static const volatile DWORD *g_frameStart;
     static FILE *g_out;
 
     inline void WriteModules()
@@ -63,6 +63,9 @@ namespace DrawProfiler
         due.QuadPart = -10000;
         DWORD stack[1024];
         int samples = 0;
+        LARGE_INTEGER freq;
+        QueryPerformanceFrequency(&freq);
+        DWORD slow = (DWORD)(freq.QuadPart / 400);
         WriteModules();
         for (;;)
         {
@@ -71,12 +74,14 @@ namespace DrawProfiler
 
             LARGE_INTEGER qpc;
             QueryPerformanceCounter(&qpc);
+            DWORD frame = *g_frameStart;
+            if (!frame || (DWORD)qpc.QuadPart - frame < slow)
+                continue;
             if (SuspendThread(g_target) == (DWORD)-1)
                 return 0;
             CONTEXT ctx;
             ctx.ContextFlags = CONTEXT_CONTROL;
             BOOL got = GetThreadContext(g_target, &ctx);
-            int scroll = *g_inScroll ? 1 : 0;
             int words = 0;
             if (got && ctx.Esp < g_stackBase)
             {
@@ -88,7 +93,7 @@ namespace DrawProfiler
             if (!got)
                 continue;
 
-            fprintf(g_out, "%lld,%d,%08X,", qpc.QuadPart, scroll, ctx.Eip);
+            fprintf(g_out, "%lld,%lu,%08X,", qpc.QuadPart, frame, ctx.Eip);
             int found = 0;
             for (int i = 0; i < words && found < 40; ++i)
                 if (FollowsCall(stack[i]))
@@ -105,7 +110,7 @@ namespace DrawProfiler
         }
     }
 
-    inline void StartOnThisThread(const bool *inScroll)
+    inline void StartOnThisThread(const volatile DWORD *frameStart)
     {
         if (InterlockedCompareExchange(&g_started, 1, 0) != 0)
             return;
@@ -113,7 +118,7 @@ namespace DrawProfiler
             return;
         NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
         g_stackBase = (DWORD)(DWORD_PTR)tib->StackBase;
-        g_inScroll = inScroll;
+        g_frameStart = frameStart;
         if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_target,
                              THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, 0))
             return;
@@ -124,7 +129,7 @@ namespace DrawProfiler
         if (!g_out)
             return;
         setvbuf(g_out, NULL, _IOFBF, 1 << 20);
-        fprintf(g_out, "qpc,scroll,eip,returns\n");
+        fprintf(g_out, "qpc,frame_start,eip,returns\n");
         CloseHandle(CreateThread(NULL, 0, SamplerThread, NULL, 0, NULL));
     }
 }
