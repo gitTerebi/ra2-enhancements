@@ -15,6 +15,7 @@ typedef void (__thiscall *ClearMegaFn)(void *foot);
 typedef bool (__thiscall *HouseCheckFn)(void *house);
 typedef int (__thiscall *GuardRangeFn)(void *techno, int mode);
 typedef int *(__thiscall *GetCoordsFn)(void *obj, int *out);
+typedef void (__thiscall *SetDestinationFn)(void *foot, void *dest, bool rider);
 typedef void (__cdecl *ArmFn)();
 
 struct AttackMoveProfile
@@ -41,17 +42,18 @@ struct AttackMoveProfile
     DWORD guardRange;
     void ***selectedItems;
     int *selectedCount;
+    DWORD setDestinationSlot;
 };
 
 static const AttackMoveProfile kAttackMove[] = {
     {"gamemd", 0x00731AF0, (BYTE *)0x00B0FE58, 0x4C0, {0x004DF3C5, 0x004DF458}, 0x3B4,
      {0x004DF402, 0x004DF491}, 0x39C, 0x004DF4EA, 0x184, 0x004DF4CF, 0x004DF4F9, 0x004DC323,
      0x007049C0, 0x004C75DA, 0x4A8, 0x5C4, 0x21C, 0x0050B730, 0x00707E60,
-     (void ***)0x00A8ECBC, (int *)0x00A8ECC8},
+     (void ***)0x00A8ECBC, (int *)0x00A8ECC8, 0x480},
     {"game", 0x006F6570, (BYTE *)0x00AC1330, 0x44C, {0x004CDC85, 0x004CDD18}, 0x35C,
      {0x004CDCC2, 0x004CDD51}, 0x344, 0x004CDDAA, 0x16C, 0x004CDD8F, 0x004CDDB9, 0x004CAB73,
      0x006D0510, 0x004B6E6A, 0x434, 0x4B4, 0x1B4, 0x004F52F0, 0x006D31E0,
-     (void ***)0x00A40C64, (int *)0x00A40C70},
+     (void ***)0x00A40C64, (int *)0x00A40C70, 0x410},
 };
 
 static const BYTE kStopBytes[STOP_LEN] = {0x8B, 0x16, 0x6A, 0x03, 0x8B, 0xCE};
@@ -119,9 +121,13 @@ static bool __cdecl KeepTarget(void *foot, void *target)
 static bool __cdecl Scan(void *foot, void *coords, int method)
 {
     ScanFn scan = Slot<ScanFn>(foot, g_am->scanSlot);
-    if (scan(foot, coords, method))
-        return true;
-    return OwnSkirmishUnit(foot) && scan(foot, coords, THREAT_AREA);
+    bool found = scan(foot, coords, method);
+    if (!OwnSkirmishUnit(foot))
+        return found;
+    if (!found && !scan(foot, coords, THREAT_AREA))
+        return false;
+    Slot<SetDestinationFn>(foot, g_am->setDestinationSlot)(foot, nullptr, true);
+    return true;
 }
 
 static bool __cdecl ResumeAfterIdle(void *foot)

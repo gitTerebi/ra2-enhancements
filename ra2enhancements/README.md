@@ -72,10 +72,11 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   order lines are yellow while they attack move. This arms the game's own Ctrl+Shift attack
   move, so it also works in multiplayer. A mixed selection works too: units that can't attack
   move just move. In campaign and skirmish, your units also fight the way newer games do. Stock
-  attack move only looks for enemies inside weapon range and walks past anything further away.
-  Now, when nothing is in range, a unit also looks as far as Guard Area does (twice its weapon
-  range, at most 16 cells, in its own movement zone), chases what it finds while it stays that
-  close, and goes back to the attack move afterwards. A unit that loses its target also resumes
+  attack move only looks for enemies inside weapon range and walks past anything further away,
+  and a unit keeps driving toward the attack move point while it shoots. Now, when nothing is in
+  range, a unit also looks as far as Guard Area does (twice its weapon range, at most 16 cells, in
+  its own movement zone), chases what it finds while it stays that close, stops at weapon range
+  to fight, and goes back to the attack move afterwards. A unit that loses its target also resumes
   the attack move instead of stopping, and the Stop key (S) now really ends it.
 - **Real hotkey commands.** Quick Save, Quick Load, Game Speed Down, Game Speed Up and Attack
   Move are added to the game's own command list, so they sit in the Keyboard options menu and
