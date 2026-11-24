@@ -21,7 +21,8 @@ namespace ScrollSpeed
         return speeds[Rate()];
     }
 
-    inline void EaseOut(double velocity[2], const double target[2], double &deceleration, double dt)
+    inline void EaseOut(double velocity[2], const double target[2], double &deceleration, double dt,
+                        double minSpeed)
     {
         if (target[0] || target[1])
         {
@@ -32,7 +33,7 @@ namespace ScrollSpeed
         }
         double drop = deceleration * dt;
         double speed = sqrt(velocity[0] * velocity[0] + velocity[1] * velocity[1]);
-        double keep = speed > drop ? (speed - drop) / speed : 0.0;
+        double keep = speed - drop > minSpeed ? (speed - drop) / speed : 0.0;
         velocity[0] *= keep;
         velocity[1] *= keep;
     }
