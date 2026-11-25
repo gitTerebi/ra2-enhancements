@@ -6,6 +6,7 @@
 #include "unitcache.h"
 #include "framereuse.h"
 #include "layerfilter.h"
+#include "waterfx.h"
 #include "profiler.h"
 
 static const GameProfile *g_game;
@@ -315,6 +316,7 @@ static void InstallAll()
         SpeedLog("  mid-logic frames %s", g_midHooked ? "ready" : "off");
         bool filter = InstallPatch("tree and building filter", LayerFilter::Install);
         SpeedLog("  tree and building filter %s%s", filter ? "ready" : "off", LayerFilter::g_check ? ", checking only" : "");
+        WaterFx::Install();
     }
 }
 
