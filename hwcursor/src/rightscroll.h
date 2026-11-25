@@ -22,6 +22,7 @@ namespace RightScroll
         0x887640, 0x886FA0, 0xA8EB6C, 0x555A
     };
     static const double kGain = 1.25;
+    static const double kFullSpeedDistance = 192.0;
     static const Profile *g_profile;
     static double g_fraction[2];
     static double g_axis[2];
@@ -68,9 +69,9 @@ namespace RightScroll
         int *anchor = (int *)((BYTE *)map + g_profile->captureOffset - 10);
         double dx = (double)point[0] - anchor[0];
         double dy = (double)point[1] - anchor[1];
-        double length = sqrt(dx * dx + dy * dy);
-        g_axis[0] = length ? fabs(dx) / length : 0;
-        g_axis[1] = length ? fabs(dy) / length : 0;
+        double reach = max(sqrt(dx * dx + dy * dy), kFullSpeedDistance);
+        g_axis[0] = fabs(dx) / reach;
+        g_axis[1] = fabs(dy) / reach;
         g_lastPoint[0] = point[0];
         g_lastPoint[1] = point[1];
         g_target[0] = g_target[1] = 0;
