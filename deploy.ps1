@@ -189,6 +189,8 @@ public static extern bool WritePrivateProfileString(string s, string k, string v
     } else {
         'render ddraw.ini already deployed, kept (-SyncVideo recopies the RA2Video settings)'
     }
+    $null = [RA2Enh.Ini]::WritePrivateProfileString('ddraw', 'waterfx', 'true', $targetDdrawIni)
+    'render waterfx=true set'
     $cfg = Join-Path $Target 'Resources\Compatibility\Configs\cnc-ddraw.ini'
     if (Test-Path $cfg) { "render $(Split-Path $cfg -Leaf) $(Copy-IfChanged $ddrawIni $cfg)" }
 }
