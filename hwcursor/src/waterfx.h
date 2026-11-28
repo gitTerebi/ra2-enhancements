@@ -15,6 +15,7 @@ namespace WaterFx
     static const DWORD kCellDrawCalls[] = {0x006D77FF, 0x006D7FCE, 0x006D8216};
     static const DWORD kCellDraw = 0x00480350;
     static const DWORD kIsTileWater = 0x00485060;
+    static const DWORD kWaterSetStart = 0x00AA0738;
     static const DWORD kMapInstance = 0x0087F7E8;
     static const DWORD kGetCellAt = 0x005657A0;
     static const DWORD kInvalidCell = 0x00ABDC50;
@@ -493,6 +494,11 @@ namespace WaterFx
                 }
     }
 
+    static bool IsWater(void *cell)
+    {
+        return *(int *)kWaterSetStart > 0 && ((IsWaterFn)kIsTileWater)(cell);
+    }
+
     static int LandSides(void *cell)
     {
         const short *at = (const short *)((BYTE *)cell + 0x24);
@@ -501,7 +507,7 @@ namespace WaterFx
         {
             short to[2] = {(short)(at[0] + kNeighbours[n][0]), (short)(at[1] + kNeighbours[n][1])};
             void *next = ((GetCellAtFn)kGetCellAt)((void *)kMapInstance, to);
-            if (next && next != (void *)kInvalidCell && !((IsWaterFn)kIsTileWater)(next))
+            if (next && next != (void *)kInvalidCell && !IsWater(next))
                 sides |= 1 << n;
         }
         return sides;
@@ -674,7 +680,7 @@ namespace WaterFx
 
     static void __fastcall CellDraw(void *cell, void *, int *pos, int *clip, int skip)
     {
-        if (!g_inPass || (char)skip || !((IsWaterFn)kIsTileWater)(cell))
+        if (!g_inPass || (char)skip || !IsWater(cell))
         {
             ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
             return;
