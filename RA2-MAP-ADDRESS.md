@@ -96,6 +96,10 @@ FootClass, and gives the unit a plain Move or Attack mission.
 | Idle refresh, second "mission is Guard" test | `0x004CDDAA` | `0x004DF4EA` |
 | FootClass DrawActionLines, move line call to the line helper | `0x004CAB73` to `0x006D0510` | `0x004DC323` to `0x007049C0` |
 | Stop event, per techno | `0x004B6E6A` | `0x004C75DA` |
+| Threat search, base TechnoClass (class overrides add method bits and call it) | `0x006C6530` | `0x006F8DF0` |
+| Cell evaluator, and its four spiral calls in the threat search | `0x006C6130` at `0x006C6AF3`, `0x006C6CA0`, `0x006C6E86`, `0x006C7033` | `0x006F8960` at `0x006F9440`, `0x006F95ED`, `0x006F97CE`, `0x006F9982` |
+| Object evaluator, and its air target call in the threat search | `0x006C5570` at `0x006C6961` | `0x006F7CA0` at `0x006F92AC` |
+| Spiral early exit test (best object register, then radius/4 and radius/2 checks) | `0x006C719F` (`test ecx,ecx`) | `0x006F9AEA` (`test ebx,ebx`) |
 
 Evidence, YR build (the RA2 build matches instruction for instruction):
 
@@ -113,3 +117,9 @@ Evidence, YR build (the RA2 build matches instruction for instruction):
 * The idle refresh `0x004DF4B0` resumes the attack move only when the fighting flag is set
   or the mission is Guard, and clears it otherwise. A Stop order leaves the unit in Guard, so
   stock attack move resumes after Stop.
+* The threat search walks cells in square rings out from the coordinates the scan passes,
+  which UpdateAttackMove sets to the unit's own location. Each cell goes through the cell
+  evaluator `0x006F8960(method, mask, &cell, range, &object, &value, zone)`, and the highest
+  value wins. Once a ring at radius/4 or radius/2 ends with an object found, the search
+  returns it. Both evaluators take 7 stack arguments and end in `ret 0x1C`. The no-object cell
+  fallback `0x006F8C10` returns 0 for houses controlled by a human.

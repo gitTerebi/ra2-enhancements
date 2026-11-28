@@ -6,6 +6,7 @@ enum { THREAT_AREA = 2 };
 enum { ABS_FLAGS = 0x14, ABSFLAG_TECHNO = 0x01, ABSFLAG_FOOT = 0x04 };
 enum { VT_GETCOORDS = 0x48 };
 enum { SCAN_CALL_LEN = 6, IDLE_CHECK_LEN = 15, STOP_LEN = 6, ARM_FLAG_AT = 0x54 };
+enum { MEGA_DESTINATION_AT = 4, MEGA_TARGET_AT = 8, RING_EXIT_LEN = 6, CELL_EVAL_SITES = 4 };
 
 typedef bool (__thiscall *CanAttackMoveFn)(void *techno);
 typedef bool (__thiscall *InRangeFn)(void *techno, void *target);
@@ -17,6 +18,10 @@ typedef int (__thiscall *GuardRangeFn)(void *techno, int mode);
 typedef int *(__thiscall *GetCoordsFn)(void *obj, int *out);
 typedef void (__thiscall *SetDestinationFn)(void *foot, void *dest, bool rider);
 typedef void (__cdecl *ArmFn)();
+typedef bool (__thiscall *EvaluateCellFn)(void *techno, int method, int mask, void *cell,
+                                          int range, void **object, int *value, int zone);
+typedef bool (__thiscall *EvaluateObjectFn)(void *techno, int method, int mask, int range,
+                                            void *object, int *value, int zone, void *coords);
 
 struct AttackMoveProfile
 {
@@ -43,17 +48,33 @@ struct AttackMoveProfile
     void ***selectedItems;
     int *selectedCount;
     DWORD setDestinationSlot;
+    DWORD evaluateCell;
+    DWORD cellEvalSites[CELL_EVAL_SITES];
+    DWORD evaluateObject;
+    DWORD objectEvalSite;
+    DWORD ringExit;
+    BYTE ringExitBytes[RING_EXIT_LEN];
+    DWORD ringResume;
+    DWORD ringSkip;
+    void (*ringExitStub)();
 };
+
+static void RingExitBestInEbx();
+static void RingExitBestInEcx();
 
 static const AttackMoveProfile kAttackMove[] = {
     {"gamemd", 0x00731AF0, (BYTE *)0x00B0FE58, 0x4C0, {0x004DF3C5, 0x004DF458}, 0x3B4,
      {0x004DF402, 0x004DF491}, 0x39C, 0x004DF4EA, 0x184, 0x004DF4CF, 0x004DF4F9, 0x004DC323,
      0x007049C0, 0x004C75DA, 0x4A8, 0x5C4, 0x21C, 0x0050B730, 0x00707E60,
-     (void ***)0x00A8ECBC, (int *)0x00A8ECC8, 0x480},
+     (void ***)0x00A8ECBC, (int *)0x00A8ECC8, 0x480, 0x006F8960,
+     {0x006F9440, 0x006F95ED, 0x006F97CE, 0x006F9982}, 0x006F7CA0, 0x006F92AC, 0x006F9AEA,
+     {0x85, 0xDB, 0x74, 0x29, 0x8B, 0xC1}, 0x006F9AF0, 0x006F9B17, RingExitBestInEbx},
     {"game", 0x006F6570, (BYTE *)0x00AC1330, 0x44C, {0x004CDC85, 0x004CDD18}, 0x35C,
      {0x004CDCC2, 0x004CDD51}, 0x344, 0x004CDDAA, 0x16C, 0x004CDD8F, 0x004CDDB9, 0x004CAB73,
      0x006D0510, 0x004B6E6A, 0x434, 0x4B4, 0x1B4, 0x004F52F0, 0x006D31E0,
-     (void ***)0x00A40C64, (int *)0x00A40C70, 0x410},
+     (void ***)0x00A40C64, (int *)0x00A40C70, 0x410, 0x006C6130,
+     {0x006C6AF3, 0x006C6CA0, 0x006C6E86, 0x006C7033}, 0x006C5570, 0x006C6961, 0x006C719F,
+     {0x85, 0xC9, 0x74, 0x20, 0x8B, 0xC6}, 0x006C71A5, 0x006C71C3, RingExitBestInEcx},
 };
 
 static const BYTE kStopBytes[STOP_LEN] = {0x8B, 0x16, 0x6A, 0x03, 0x8B, 0xCE};
@@ -63,6 +84,11 @@ static DWORD g_lineFunc;
 static DWORD g_idleResume;
 static DWORD g_idleClear;
 static DWORD g_stopReturn;
+static DWORD g_ringResume;
+static DWORD g_ringSkip;
+static bool g_rankReady;
+static void *g_rankFoot;
+static int g_rankGoal[3];
 
 template <class Fn>
 static Fn Slot(void *obj, DWORD slot)
@@ -118,13 +144,57 @@ static bool __cdecl KeepTarget(void *foot, void *target)
     return dx * dx + dy * dy <= reach * reach;
 }
 
+static void *AttackMoveGoal(void *foot)
+{
+    BYTE *mega = (BYTE *)foot + g_am->megaMission;
+    void *goal = *(void **)(mega + MEGA_DESTINATION_AT);
+    return goal ? goal : *(void **)(mega + MEGA_TARGET_AT);
+}
+
+static void RankByGoal(const void *techno, void *object, int *value)
+{
+    if (techno != g_rankFoot || !object)
+        return;
+    int at[3];
+    Slot<GetCoordsFn>(object, VT_GETCOORDS)(object, at);
+    __int64 dx = at[0] - g_rankGoal[0], dy = at[1] - g_rankGoal[1];
+    *value = 0x7FFFFFFF - (int)((dx * dx + dy * dy) >> 8);
+}
+
+static bool __fastcall EvaluateCell(void *techno, void *, int method, int mask, void *cell,
+                                    int range, void **object, int *value, int zone)
+{
+    bool ok = ((EvaluateCellFn)g_am->evaluateCell)(techno, method, mask, cell, range, object,
+                                                   value, zone);
+    if (ok)
+        RankByGoal(techno, *object, value);
+    return ok;
+}
+
+static bool __fastcall EvaluateObject(void *techno, void *, int method, int mask, int range,
+                                      void *object, int *value, int zone, void *coords)
+{
+    bool ok = ((EvaluateObjectFn)g_am->evaluateObject)(techno, method, mask, range, object,
+                                                       value, zone, coords);
+    if (ok)
+        RankByGoal(techno, object, value);
+    return ok;
+}
+
 static bool __cdecl Scan(void *foot, void *coords, int method)
 {
     ScanFn scan = Slot<ScanFn>(foot, g_am->scanSlot);
-    bool found = scan(foot, coords, method);
     if (!OwnSkirmishUnit(foot))
-        return found;
-    if (!found && !scan(foot, coords, THREAT_AREA))
+        return scan(foot, coords, method);
+    void *goal = AttackMoveGoal(foot);
+    if (g_rankReady && goal)
+    {
+        Slot<GetCoordsFn>(goal, VT_GETCOORDS)(goal, g_rankGoal);
+        g_rankFoot = foot;
+    }
+    bool found = scan(foot, coords, THREAT_AREA) || scan(foot, coords, method);
+    g_rankFoot = nullptr;
+    if (!found)
         return false;
     Slot<SetDestinationFn>(foot, g_am->setDestinationSlot)(foot, nullptr, true);
     return true;
@@ -225,6 +295,34 @@ static __declspec(naked) void StopCheck()
     }
 }
 
+static __declspec(naked) void RingExitBestInEbx()
+{
+    __asm {
+        cmp dword ptr [g_rankFoot], 0
+        jne skip
+        test ebx, ebx
+        jz skip
+        mov eax, ecx
+        jmp dword ptr [g_ringResume]
+    skip:
+        jmp dword ptr [g_ringSkip]
+    }
+}
+
+static __declspec(naked) void RingExitBestInEcx()
+{
+    __asm {
+        cmp dword ptr [g_rankFoot], 0
+        jne skip
+        test ecx, ecx
+        jz skip
+        mov eax, esi
+        jmp dword ptr [g_ringResume]
+    skip:
+        jmp dword ptr [g_ringSkip]
+    }
+}
+
 static bool SlotCallAt(DWORD site, DWORD slot)
 {
     BYTE want[SCAN_CALL_LEN] = {0xFF, 0x90};
@@ -249,6 +347,27 @@ static bool ArmAt(const AttackMoveProfile *p)
     *(DWORD *)(set + 2) = (DWORD)p->armFlag;
     return BytesAt(p->armFunc, entry, sizeof(entry)) &&
            BytesAt(p->armFunc + ARM_FLAG_AT, set, sizeof(set));
+}
+
+static void InstallGoalRanking(const AttackMoveProfile *p)
+{
+    bool ok = CallGoesTo(p->objectEvalSite, p->evaluateObject) &&
+              BytesAt(p->ringExit, p->ringExitBytes, RING_EXIT_LEN);
+    for (int i = 0; ok && i < CELL_EVAL_SITES; ++i)
+        ok = CallGoesTo(p->cellEvalSites[i], p->evaluateCell);
+    if (!ok)
+    {
+        SpeedLog("  attack move goal ranking: sites %X/%X unexpected, skipped", p->objectEvalSite,
+                 p->ringExit);
+        return;
+    }
+    g_ringResume = p->ringResume;
+    g_ringSkip = p->ringSkip;
+    for (int i = 0; i < CELL_EVAL_SITES; ++i)
+        WriteCall(p->cellEvalSites[i], EvaluateCell);
+    WriteCall(p->objectEvalSite, EvaluateObject);
+    WriteJmp(p->ringExit, p->ringExitStub, RING_EXIT_LEN);
+    g_rankReady = true;
 }
 
 void InstallAttackMove()
@@ -283,6 +402,7 @@ void InstallAttackMove()
     WriteCall(p->lineSite, LineCall);
     if (stockStop)
         WriteJmp(p->stopSite, StopCheck, STOP_LEN);
+    InstallGoalRanking(p);
     SpeedLog("  attack move ready, arm %X, update %X, idle %X, line %X, stop %X%s", p->armFunc,
              p->scanSites[0], p->idleCheck, p->lineSite, p->stopSite, stockStop ? "" : " (Phobos)");
 }

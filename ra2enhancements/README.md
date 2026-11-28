@@ -76,7 +76,9 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   and a unit keeps driving toward the attack move point while it shoots. Now, when nothing is in
   range, a unit also looks as far as Guard Area does (twice its weapon range, at most 16 cells, in
   its own movement zone), chases what it finds while it stays that close, stops at weapon range
-  to fight, and goes back to the attack move afterwards. A unit that loses its target also resumes
+  to fight, and goes back to the attack move afterwards. Among the enemies in that reach, each
+  unit picks the one closest to the attack move point, not the one closest to itself, so a
+  group pushes toward the click instead of splitting up after enemies to the side. A unit that loses its target also resumes
   the attack move instead of stopping, and the Stop key (S) now really ends it.
 - **Real hotkey commands.** Quick Save, Quick Load, Game Speed Down, Game Speed Up and Attack
   Move are added to the game's own command list, so they sit in the Keyboard options menu and
