@@ -316,8 +316,8 @@ static void InstallAll()
         SpeedLog("  mid-logic frames %s", g_midHooked ? "ready" : "off");
         bool filter = InstallPatch("tree and building filter", LayerFilter::Install);
         SpeedLog("  tree and building filter %s%s", filter ? "ready" : "off", LayerFilter::g_check ? ", checking only" : "");
-        WaterFx::Install();
     }
+    WaterFx::Install(strcmp(g_game->name, "gamemd") == 0);
 }
 
 EXPORT_FUNC(WasdScroll_Install)

@@ -7,27 +7,31 @@
 
 namespace WaterFx
 {
-    static const DWORD kTempSurface = 0x00887314;
-    static const DWORD kViewBounds = 0x00886FA0;
-    static const DWORD kTactical = 0x00887324;
-    static const DWORD kTilePassCall = 0x006D449D;
-    static const DWORD kTilePass = 0x006D2DE0;
-    static const DWORD kCellDrawCalls[] = {0x006D77FF, 0x006D7FCE, 0x006D8216};
-    static const DWORD kCellDraw = 0x00480350;
-    static const DWORD kIsTileWater = 0x00485060;
-    static const DWORD kWaterSetStart = 0x00AA0738;
-    static const DWORD kMapInstance = 0x0087F7E8;
-    static const DWORD kGetCellAt = 0x005657A0;
-    static const DWORD kInvalidCell = 0x00ABDC50;
-    static const DWORD kRegisterDirty = 0x006D2790;
-    static const DWORD kPassesUnlock = 0x006D4556;
-    static const DWORD kCoordsToClient = 0x006D2140;
-    static const DWORD kTechnoItems = 0x00A8EC7C;
-    static const DWORD kTechnoCount = 0x00A8EC88;
-    static const BYTE kPassesUnlockBytes[] = {0x8B, 0x0D, 0x14, 0x73, 0x88, 0x00, 0x8B, 0x11, 0xFF, 0x52, 0x60};
+    struct Profile
+    {
+        DWORD tempSurface, viewBounds, tactical, tilePassCall, tilePass, cellDrawCalls[3], cellDraw;
+        DWORD isTileWater, waterSetStart, mapInstance, getCellAt, invalidCell, registerDirty, passesUnlock;
+        DWORD coordsToClient, technoItems, technoCount;
+        BYTE passesUnlockBytes[11];
+        int isOnMap, inLimbo, onBridge, isAlive, location, cloak;
+    };
+    static const Profile kRA2 = {
+        0x0083995C, 0x00839630, 0x0083996C, 0x006A4D26, 0x006A3670, {0x006A7E3F, 0x006A860E, 0x006A8856}, 0x00475680,
+        0x0047A270, 0x00A52580, 0x008324E0, 0x00548070, 0x00A6F9F8, 0x006A3020, 0x006A4DDF,
+        0x006A29D0, 0x00A40C24, 0x00A40C30,
+        {0x8B, 0x0D, 0x5C, 0x99, 0x83, 0x00, 0x8B, 0x11, 0xFF, 0x52, 0x60},
+        0x74, 0x76, 0x79, 0x7D, 0x88, 0x1B8
+    };
+    static const Profile kYR = {
+        0x00887314, 0x00886FA0, 0x00887324, 0x006D449D, 0x006D2DE0, {0x006D77FF, 0x006D7FCE, 0x006D8216}, 0x00480350,
+        0x00485060, 0x00AA0738, 0x0087F7E8, 0x005657A0, 0x00ABDC50, 0x006D2790, 0x006D4556,
+        0x006D2140, 0x00A8EC7C, 0x00A8EC88,
+        {0x8B, 0x0D, 0x14, 0x73, 0x88, 0x00, 0x8B, 0x11, 0xFF, 0x52, 0x60},
+        0x74, 0x81, 0x8C, 0x90, 0x9C, 0x220
+    };
+    static const Profile *g_p;
     static const WORD kUnwritten = 0xF81F;
     static const int kTileW = 60, kTileH = 30;
-    static const int kCloakOffset = 0x220;
     static const float kFadeCells = 0.5f;
     static const signed char kNeighbours[8][2] = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
     static const int kLearnPad = 8;
@@ -147,8 +151,8 @@ namespace WaterFx
 
     static void WorldOrigin(int &ox, int &oy)
     {
-        BYTE *tac = *(BYTE **)kTactical;
-        const int *view = (const int *)kViewBounds;
+        BYTE *tac = *(BYTE **)g_p->tactical;
+        const int *view = (const int *)g_p->viewBounds;
         ox = tac ? *(int *)(tac + 0xB0) - view[0] : 0;
         oy = tac ? *(int *)(tac + 0xB4) - view[1] : 0;
     }
@@ -280,24 +284,24 @@ namespace WaterFx
 
     static void UpdateWakes(void *tactical)
     {
-        BYTE **items = *(BYTE ***)kTechnoItems;
-        int count = *(int *)kTechnoCount;
+        BYTE **items = *(BYTE ***)g_p->technoItems;
+        int count = *(int *)g_p->technoCount;
         BYTE *tac = (BYTE *)tactical;
         g_wakeShips = 0;
         for (int i = 0; items && i < count; ++i)
         {
             BYTE *o = items[i];
-            if (!o || !o[0x90] || o[0x81] || !o[0x74] || o[0x8C])
+            if (!o || !o[g_p->isAlive] || o[g_p->inLimbo] || !o[g_p->isOnMap] || o[g_p->onBridge])
                 continue;
-            int cloak = *(int *)(o + kCloakOffset);
+            int cloak = *(int *)(o + g_p->cloak);
             if (cloak == 1 || cloak == 2)
                 continue;
-            const int *crd = (const int *)(o + 0x9C);
+            const int *crd = (const int *)(o + g_p->location);
             int level;
             if (!WaterLevelAt(crd[0] >> 8, crd[1] >> 8, level) || crd[2] > level * kLevelLeptons + 80)
                 continue;
             int client[2];
-            ((CoordsToClientFn)kCoordsToClient)(tactical, crd, client);
+            ((CoordsToClientFn)g_p->coordsToClient)(tactical, crd, client);
             float wx = (float)(client[0] + *(int *)(tac + 0xB0)), wy = (float)(client[1] + *(int *)(tac + 0xB4));
             Track *t = TrackFor(o);
             if (!t)
@@ -430,7 +434,7 @@ namespace WaterFx
                 for (int i = 0; i < kLearnW; ++i)
                     row[i] = kUnwritten;
             }
-        ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
+        ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
         if (!inside)
             return;
         for (int r = 0; r < kLearnH; ++r)
@@ -496,7 +500,7 @@ namespace WaterFx
 
     static bool IsWater(void *cell)
     {
-        return *(int *)kWaterSetStart > 0 && ((IsWaterFn)kIsTileWater)(cell);
+        return *(int *)g_p->waterSetStart > 0 && ((IsWaterFn)g_p->isTileWater)(cell);
     }
 
     static int LandSides(void *cell)
@@ -506,8 +510,8 @@ namespace WaterFx
         for (int n = 0; n < 8; ++n)
         {
             short to[2] = {(short)(at[0] + kNeighbours[n][0]), (short)(at[1] + kNeighbours[n][1])};
-            void *next = ((GetCellAtFn)kGetCellAt)((void *)kMapInstance, to);
-            if (next && next != (void *)kInvalidCell && !IsWater(next))
+            void *next = ((GetCellAtFn)g_p->getCellAt)((void *)g_p->mapInstance, to);
+            if (next && next != (void *)g_p->invalidCell && !IsWater(next))
                 sides |= 1 << n;
         }
         return sides;
@@ -640,7 +644,7 @@ namespace WaterFx
 
     static int BandOf(int sy)
     {
-        const int *view = (const int *)kViewBounds;
+        const int *view = (const int *)g_p->viewBounds;
         int b = view[3] > 0 ? (sy - view[1]) * kBands / view[3] : 0;
         return b < 0 ? 0 : b >= kBands ? kBands - 1 : b;
     }
@@ -682,30 +686,30 @@ namespace WaterFx
     {
         if (!g_inPass || (char)skip || !IsWater(cell))
         {
-            ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
+            ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
             return;
         }
-        void *surface = *(void **)kTempSurface;
+        void *surface = *(void **)g_p->tempSurface;
         void **vt = surface ? *(void ***)surface : NULL;
         if (!vt || ((IntFn)vt[0x70 / 4])(surface) != 2 || (!g_ready && g_learned >= kLearnCells))
         {
-            ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
+            ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
             return;
         }
         BYTE *bits = ((LockFn)vt[0x5C / 4])(surface, 0, 0);
         if (!bits)
         {
-            ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
+            ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
             return;
         }
         int pitch = ((IntFn)vt[0x74 / 4])(surface);
         int sw = *(int *)((BYTE *)surface + 4), sh = *(int *)((BYTE *)surface + 8);
-        int x = pos[0], y = *(int *)(kViewBounds + 4) + pos[1] - *(char *)((BYTE *)cell + 0x11B) * 15;
+        int x = pos[0], y = *(int *)(g_p->viewBounds + 4) + pos[1] - *(char *)((BYTE *)cell + 0x11B) * 15;
         if (!g_ready)
             Learn(bits, pitch, sw, sh, x, y, clip, cell, pos, skip);
         else
         {
-            ((CellDrawFn)kCellDraw)(cell, pos, clip, skip);
+            ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
             RecordWaterCell(cell);
             LARGE_INTEGER a, b;
             QueryPerformanceCounter(&a);
@@ -747,13 +751,13 @@ namespace WaterFx
             }
         }
         g_inPass = true;
-        ((PassFn)kTilePass)(tactical, a, b, c);
+        ((PassFn)g_p->tilePass)(tactical, a, b, c);
         g_inPass = false;
     }
 
     static void __stdcall AfterPasses()
     {
-        void *surface = *(void **)kTempSurface;
+        void *surface = *(void **)g_p->tempSurface;
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
         if (g_passStart.QuadPart)
@@ -765,7 +769,7 @@ namespace WaterFx
             g_passStart.QuadPart = 0;
         }
         ((UnlockFn)(*(void ***)surface)[0x60 / 4])(surface);
-        void *tactical = *(void **)kTactical;
+        void *tactical = *(void **)g_p->tactical;
         if (g_band >= 0 && tactical && (g_seen.any || g_seenBefore.any))
         {
             Box b = g_seenBefore;
@@ -773,14 +777,14 @@ namespace WaterFx
                 Grow(b, g_seen.x0, g_seen.y0, g_seen.x1, g_seen.y1);
             int ox, oy;
             WorldOrigin(ox, oy);
-            const int *view = (const int *)kViewBounds;
+            const int *view = (const int *)g_p->viewBounds;
             int x0 = max(b.x0 - ox - kScrollPad, view[0]);
             int y0 = max(b.y0 - oy - kScrollPad, view[1] + g_band * view[3] / kBands);
             int x1 = min(b.x1 - ox + kScrollPad, view[0] + view[2]);
             int y1 = min(b.y1 - oy + kScrollPad, view[1] + (g_band + 1) * view[3] / kBands);
             if (x1 > x0 && y1 > y0)
             {
-                ((RegisterDirtyFn)kRegisterDirty)(tactical, x0, y0 - view[1], x1 - x0, y1 - y0, 0);
+                ((RegisterDirtyFn)g_p->registerDirty)(tactical, x0, y0 - view[1], x1 - x0, y1 - y0, 0);
                 g_rectArea += (long)(x1 - x0) * (y1 - y0) / 1000;
             }
         }
@@ -799,24 +803,25 @@ namespace WaterFx
         }
     }
 
-    inline void Install()
+    inline void Install(bool yr)
     {
         if (!DdrawIniFlag("waterfx"))
             return;
-        if (!CallGoesTo(kTilePassCall, kTilePass))
+        g_p = yr ? &kYR : &kRA2;
+        if (!CallGoesTo(g_p->tilePassCall, g_p->tilePass))
         {
-            SpeedLog("  water fx: tile pass call at %X changed, not installed", kTilePassCall);
+            SpeedLog("  water fx: tile pass call at %X changed, not installed", g_p->tilePassCall);
             return;
         }
-        for (DWORD at : kCellDrawCalls)
-            if (!CallGoesTo(at, kCellDraw))
+        for (DWORD at : g_p->cellDrawCalls)
+            if (!CallGoesTo(at, g_p->cellDraw))
             {
                 SpeedLog("  water fx: cell draw call at %X changed, not installed", at);
                 return;
             }
-        if (!BytesAt(kPassesUnlock, kPassesUnlockBytes, sizeof(kPassesUnlockBytes)))
+        if (!BytesAt(g_p->passesUnlock, g_p->passesUnlockBytes, sizeof(g_p->passesUnlockBytes)))
         {
-            SpeedLog("  water fx: tile surface unlock at %X changed, not installed", kPassesUnlock);
+            SpeedLog("  water fx: tile surface unlock at %X changed, not installed", g_p->passesUnlock);
             return;
         }
         QueryPerformanceFrequency(&g_freq);
@@ -831,10 +836,10 @@ namespace WaterFx
         }
         for (int i = 0; i < 256; ++i)
             g_shadow[i] = (short)(256 - (i > 120 ? (i - 120) * 80 / 135 : 0));
-        for (DWORD at : kCellDrawCalls)
+        for (DWORD at : g_p->cellDrawCalls)
             WriteCall(at, CellDraw);
-        WriteCall(kTilePassCall, TilePass);
-        WriteCall(kPassesUnlock, AfterPasses, sizeof(kPassesUnlockBytes));
+        WriteCall(g_p->tilePassCall, TilePass);
+        WriteCall(g_p->passesUnlock, AfterPasses, sizeof(g_p->passesUnlockBytes));
         SpeedLog("  water fx ready");
     }
 }

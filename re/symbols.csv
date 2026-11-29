@@ -4,6 +4,8 @@ Startup_MouseVtableStore,code,0x40d082,0x40d1b2,,seen,RA2-MAP-ADDRESS.md;ghidra-
 PrintMessage_StockCall,code,0x42e4fc,0x430d2c,,seen,gamespeed.cpp,a stock AddMessage call whose arguments ShowStep copies (from our comment)
 VoxelPartBlit,func,,0x437a10,"__thiscall(Surface* dest, 0x34 bytes of stack args)",seen,unitcache.h,kPartBlitTarget; blits a unit part into a surface. Arguments unknown
 Tooltip_Draw,func,,0x478e30,"void __thiscall(void* tips, void* tip)",seen,framereuse.h,kTipDraw; tooltip draw method called through 0x7F74D4. Class unverified
+CellClass_Draw,func,0x475680,0x480350,"void __thiscall(CellClass*, Point2D* pos, RectangleStruct* clip, bool skip)",understood,waterfx.h,Draws one cell's tile into the tile surface. Water fx wraps its three calls from the tactical tile passes. Same length and ret 0xc in both exes
+CellClass_IsTileWater,func,0x47a270,0x485060,bool __thiscall(CellClass*),understood,waterfx.h,True when the cell tile index (+0x38) is within the 14 tiles from the water set start
 MainLoopMenu,func,0x481850,0x48c8b0,,seen,quicksave.cpp,Our field menu; called once per main loop pass from MainLoopMenuCall. Role beyond that unverified.
 MainLoopMenuCall,patch,0x481dcc,0x48ce9c,,patched,quicksave.cpp,Call to MainLoopMenu; rewritten to call a stub that runs pending F5/F9 (pushad/pushfd) then jumps to MainLoopMenu. If this write fails quick save stays off.
 Game_UnknownCall,func,0x481fb0,0x48d080,__cdecl void(),seen,gamespeed.cpp,netPoll; YRpp Game::UnknownCall; we call it repeatedly while waiting out the network frame delay
@@ -61,6 +63,7 @@ SyncDelay,patch,0x540960,0x55e160,,patched,gamespeed.cpp,"pacer; frame pacer ent
 SyncDelay_ReadGameMode,code,0x540997,0x55e197,,seen,gamespeed.cpp,where the pacer itself reads SessionClass_Instance GameMode (from our comment)
 MainLoop_IdleGetInputCall,code,0x540a53,0x55e253,,seen,RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py,"Second direct GetInputAndUpdate call, just before the idle render"
 MainLoop_IdleRender,code,0x540a61,0x55e261,,understood,wasd.cpp;RA2-MAP-ADDRESS.md,"Original idle-render sequence: Tactical vtable +0x5C, then DrawOnTop. RenderScrollFrame replays it from the pacer wait"
+MapClass_GetCellAt,func,0x548070,0x5657a0,"CellClass* __thiscall(MapClass*, const CellStruct*)",understood,waterfx.h,Returns the invalid cell for coordinates off the map
 MouseClass_Ctor,func,0x59f020,,,seen,RA2-MAP-ADDRESS.md,"Mouse constructor, called with ECX = singleton. RA2 only in doc"
 MouseClass_Ctor_VtableWrite,code,0x59f02a,,,seen,RA2-MAP-ADDRESS.md,Constructor writes 0x79A954 to [esi] (esi = incoming ecx). RA2 only in doc
 MessageListClass_PrintMessage,func,0x5b4da0,0x5d3ba0,"__thiscall void*(MessageListClass*, const wchar_t* label, int id, const wchar_t* text, int color, int printType, int frames, bool silent)",understood,gamespeed.cpp,"addMessage (AddMessage in our code); YRpp PrintMessage. We pass (NULL, 0, text, player colour, 0x4046, 225, false)"
@@ -89,14 +92,22 @@ Sidebar_ProduceFillEventCall1,patch,0x68119e,0x6ab511,,patched,shiftqueue.cpp,Ca
 Sidebar_ProduceFillEventCall2,patch,0x6813ef,0x6ab76e,,patched,shiftqueue.cpp,Second produce call to FillEvent; rewritten to call FillEventHook.
 SwizzleFixupMissAssert,patch,0x69fcaf,0x6cf3cf,,patched,quicksave.cpp,"Our field swapMiss. Expected 22 bytes C7 44 24 10 00 00 00 00 B8 01 00 00 00 99 F7 7C 24 10 89 44 24 10 (deliberate divide by zero). Only during a quick load: jmp to a stub that logs, nulls *[edi+4], edi+=8, dec ebp, resumes at +0x16; bytes restored after. ESI is passed as the swizzle manager."
 UICommands_AttackMoveHandler,func,,0x6d0680,,seen,RA2-MAP-ADDRESS.md,UICmnds.cpp handler that calls 0x731AF0 for the Attack Move button. YR only in doc
+TacticalClass_CoordsToClient,func,0x6a29d0,0x6d2140,"bool __thiscall(TacticalClass*, const CoordStruct*, Point2D*)",understood,waterfx.h,Converts a world coordinate to a tactical pixel position. Water fx places ship wakes with it
+TacticalClass_RegisterDirty,func,0x6a3020,0x6d2790,"void __thiscall(TacticalClass*, int x, int y, int w, int h, bool)",understood,waterfx.h,Marks a tactical rectangle for redraw. Water fx marks the animated water band each refresh
+TacticalClass_DrawTilePass,func,0x6a3670,0x6d2de0,"void __thiscall(TacticalClass*, int, int, int)",understood,waterfx.h,Tile pass called once from the tactical render. Water fx wraps it to time the frame and refresh its phase
 TacticalClass_DrawBuildingPass,func,,0x6d3870,"void __thiscall(TacticalClass*, int, int, int)",seen,layerfilter.h,kBuildingPass; draws buildings from the layer list. Meaning of the 3 int args unknown
 TacticalClass_DrawTerrainPass,func,,0x6d3ac0,"void __thiscall(TacticalClass*, int, int, int)",seen,layerfilter.h,kTerrainPass; draws terrain objects (trees) from the layer list. Meaning of the 3 int args unknown
+TacticalRender_TilePassCall,patch,0x6a4d26,0x6d449d,,patched,waterfx.h,"Call to the tile pass, replaced with WaterFx::TilePass"
 TacticalClass_DrawTerrainPassCall,patch,,0x6d44d3,,patched,layerfilter.h,"kTerrainCall: call to 0x6D3AC0 (checked); replaced with TerrainPass, which passes only WhatAmI 0x24 (Terrain) objects"
 TacticalClass_DrawBuildingPassCall,patch,,0x6d44f7,,patched,layerfilter.h,"kBuildingCall: call to 0x6D3870 (checked); replaced with BuildingPass, which passes only WhatAmI 6 (Building) objects"
+TacticalRender_TileSurfaceUnlock,patch,0x6a4ddf,0x6d4556,,patched,waterfx.h,"11 bytes that unlock the tile surface after the passes, replaced with a call to WaterFx::AfterPasses"
 TacticalClass_DrawObjectsCall,patch,,0x6d465f,,patched,framereuse.h,"kObjectsCall: call to 0x6D8DB0 (checked with CallGoesTo); replaced with ObjectsStub, which decides reuse/culling for the frame and then jumps to 0x6D8DB0"
 TacticalClass_DrawOreGlitterCall,patch,,0x6d492b,,patched,framereuse.h,"kStageEndCall: call to 0x6D7840 (checked); replaced with StageEndStub, which copies the reused strip back and snapshots the view, then jumps to 0x6D7840"
 TacticalClass_SetTacticalPosition,func,0x6a6640,0x6d6000,"void __thiscall(TacticalClass* this, int* pos /* x,y */)",understood,gameprofile.h;smoothscroll.h;wasd.cpp,"GameProfile.setTacticalPos. Smooth scroll calls it with camera +0xD64/+0xD68 plus the step. Entry bytes checked: 83 EC 08 56 57 (sub esp,8; push esi; push edi). Function name from source member, unverified"
+TacticalTiles_CellDrawCall1,patch,0x6a7e3f,0x6d77ff,,patched,waterfx.h,"Call to CellClass_Draw, replaced with WaterFx::CellDraw"
 TacticalClass_DrawOreGlitter,func,,0x6d7840,,seen,framereuse.h,"kOreGlitter; stage after the object draw. Name from the source constant, unverified"
+TacticalTiles_CellDrawCall2,patch,0x6a860e,0x6d7fce,,patched,waterfx.h,"Call to CellClass_Draw, replaced with WaterFx::CellDraw"
+TacticalTiles_CellDrawCall3,patch,0x6a8856,0x6d8216,,patched,waterfx.h,"Call to CellClass_Draw, replaced with WaterFx::CellDraw"
 TacticalClass_DrawObjects,func,,0x6d8db0,,seen,framereuse.h,"kDrawObjects; object draw stage of the tactical render. Name from the source constant, class unverified"
 TacticalClass_DrawFootSite,patch,,0x6d9070,,patched,framereuse.h,"kFootDraw. Expected 8B 16 8D 44 24 18 (mov edx,[esi]; lea eax,[esp+18h]); WriteJmp 6 bytes to FootStub. On reuse frames an object whose screen point ([esp+18h],[esp+1Ch]) is outside the exposed strip plus 0x168/0xB4 px is skipped: [esi+99h]=1, jump to 0x6D9408. esi is the object being drawn, unverified"
 TacticalClass_DrawFootResume,code,,0x6d9076,,understood,framereuse.h,FootStub resumes here after replaying the 6 displaced bytes
@@ -143,10 +154,10 @@ Unsorted_MoveFeedback,global,0x7d88d6,0x822cf2,bool,understood,selectvoice.cpp,"
 MissionTitleFormat,global,,0x82a05c,const wchar_t*,understood,missionsavename.cpp,"format; format string for the mission start save title, takes the scenario name. gamemd only"
 CommandClass_Array,global,0x832358,0x87f658,DynamicVectorClass<CommandClass*>,understood,commands.cpp,commands; YRpp CommandClass::Array; we append our commands here
 FileSystem_MOUSE_PAL,global,0x8323c8,0x87f6c8,ConvertClass*,understood,gameprofile.h;hwcursor.cpp,Mouse palette converter (YRpp FileSystem::MOUSE_PAL). hwcursor needs BytesPerPixel 2 and reads the 16-bit colour table at Midpoint; HalfColorMask 0x7BEF means RGB565 else RGB555
-MouseClass_Instance,global,0x8324e0,0x87f7e8,"MouseClass (object, not a pointer)",understood,gameprofile.h;wasd.cpp;rightscroll.h;RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py,"GameProfile.mapInstance. Map/GScreen/Mouse singleton; first DWORD is the vtable, do not dereference. YRpp: GScreenClass/DisplayClass/MapClass/TabClass/ScrollClass/MouseClass::Instance. this for DrawOnTop (+0x3C) and the right-drag handler; byte at +captureOffset flags right-drag capture"
-DSurface_ViewBounds,global,0x839630,0x886fa0,RectangleStruct,understood,framereuse.h;rightscroll.h,Tactical view rect on the surface (YRpp DSurface::ViewBounds). Frame reuse copies this rect; right-drag (Profile.viewOrigin) subtracts its X/Y from the mouse position. RA2 value from rightscroll.h only
-DSurface_Hidden_2,global,,0x887314,DSurface*,understood,framereuse.h,"kTempSurface: surface the tactical view is drawn into. Frame reuse reads Width/Height, Lock/Unlock/GetBytesPerPixel/GetPitch and needs 2 bytes per pixel. YRpp DSurface::Hidden_2"
-TacticalClass_Instance,global,0x83996c,0x887324,TacticalClass*,understood,gameprofile.h;wasd.cpp;smoothscroll.h;rightscroll.h;framereuse.h,Pointer to the tactical view (YRpp TacticalClass::Instance; framereuse kTactical). Read for camera fields +0xD64/+0xD68/+0xD74/+0xD78/+0xD8 and in gamemd VisibleArea +0xB0/+0xB4
+MouseClass_Instance,global,0x8324e0,0x87f7e8,"MouseClass (object, not a pointer)",understood,gameprofile.h;wasd.cpp;rightscroll.h;RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py;waterfx.h,"GameProfile.mapInstance. Map/GScreen/Mouse singleton; first DWORD is the vtable, do not dereference. YRpp: GScreenClass/DisplayClass/MapClass/TabClass/ScrollClass/MouseClass::Instance. this for DrawOnTop (+0x3C) and the right-drag handler; byte at +captureOffset flags right-drag capture"
+DSurface_ViewBounds,global,0x839630,0x886fa0,RectangleStruct,understood,framereuse.h;rightscroll.h;waterfx.h,Tactical view rect on the surface (YRpp DSurface::ViewBounds). Frame reuse copies this rect; right-drag (Profile.viewOrigin) subtracts its X/Y from the mouse position. RA2 value from rightscroll.h only
+DSurface_Hidden_2,global,0x83995c,0x887314,DSurface*,understood,framereuse.h;waterfx.h,"kTempSurface: surface the tactical view is drawn into. Frame reuse reads Width/Height, Lock/Unlock/GetBytesPerPixel/GetPitch and needs 2 bytes per pixel. YRpp DSurface::Hidden_2. RA2 value read at the tile surface unlock 0x6a4ddf, which matches gamemd 0x6d4556 byte for byte"
+TacticalClass_Instance,global,0x83996c,0x887324,TacticalClass*,understood,gameprofile.h;wasd.cpp;smoothscroll.h;rightscroll.h;framereuse.h;waterfx.h,Pointer to the tactical view (YRpp TacticalClass::Instance; framereuse kTactical). Read for camera fields +0xD64/+0xD68/+0xD74/+0xD78/+0xD8 and in gamemd VisibleArea +0xB0/+0xB4
 NetFrameTimer_Start,global,0x839970,0x887328,DWORD,understood,gamespeed.cpp,"netStart; timeGetTime at start, 0xFFFFFFFF means not running. Timer layout unverified"
 NetFrameTimer_Delay,global,0x839978,0x887330,DWORD,understood,gamespeed.cpp,netDelay; ms to wait from NetFrameTimer_Start in multiplayer
 FrameDelayTimer_Start,global,0x839990,0x887348,DWORD,seen,gamespeed.cpp,delaySlot-8; the pacer first instruction loads it into ecx. Looks like the start field of a timer whose remaining time is FrameDelayTimer_Left (unverified)
@@ -167,12 +178,14 @@ MessageListClass_Instance,global,0xa3dc70,0xa8bc60,MessageListClass,understood,g
 GameOptionsClass_Instance,global,0xa40b18,0xa8eb60,GameOptionsClass (first member int GameSpeed),understood,gamespeed.cpp,gameOptions; YRpp GameOptionsClass::Instance; stock code stores 2 to it at GameSpeedSetA/B
 GameOptionsClass_ScrollMethod,global,0xa40b20,0xa8eb6c,int,understood,rightscroll.h,Profile.method. 0 continuous scroll (velocity); 1/2 warp the pointer back and consume a distance. YRpp GameOptionsClass::Instance 0xA8EB60 + 0xC (ScrollMethod)
 GameOptionsClass_ScrollRate,global,0xa40b24,0xa8eb70,int,understood,wasd.cpp;scrollspeed.h;RA2-MAP-ADDRESS.md,"Scroll speed, stored as 6 - slider position (0 fastest, 6 slowest); the shared speed curve reads it live. YRpp GameOptionsClass::Instance + 0x10 (ScrollRate). Doc: RA2 menu writes it at 0x54236F, init 0x542C25 reverses it"
-TechnoClass_Array_Items,global,0xa40c24,0xa8ec7c,TechnoClass**,understood,healerescort.cpp,footItems; Items of YRpp TechnoClass::Array (DynamicVectorClass at gamemd 0xa8ec78). game match unverified
-TechnoClass_Array_Count,global,0xa40c30,0xa8ec88,int,understood,healerescort.cpp,footCount; Count of TechnoClass::Array (vector+0x10)
+TechnoClass_Array_Items,global,0xa40c24,0xa8ec7c,TechnoClass**,understood,healerescort.cpp;waterfx.h,footItems; Items of YRpp TechnoClass::Array (DynamicVectorClass at gamemd 0xa8ec78). game match verified: functions with identical instruction sequences use these in both exes
+TechnoClass_Array_Count,global,0xa40c30,0xa8ec88,int,understood,healerescort.cpp;waterfx.h,footCount; Count of TechnoClass::Array (vector+0x10)
 ObjectClass_CurrentObjects_Items,global,0xa40c64,0xa8ecbc,ObjectClass**,understood,attackmove.cpp;healerescort.cpp,selectedItems; Items of YRpp ObjectClass::CurrentObjects (DynamicVectorClass at gamemd 0xa8ecb8) = the selection
 ObjectClass_CurrentObjects_Count,global,0xa40c70,0xa8ecc8,int,understood,attackmove.cpp;healerescort.cpp;selectvoice.cpp,"selectedCount; Count of CurrentObjects (vector+0x10); Operand of mov eax,[addr] in the LoopDone expected bytes. gamemd = YRpp ObjectClass::CurrentObjects 0xA8ECB8 + 0x10 (Count); game match unverified."
 Unsorted_CurrentFrame,global,,0xa8ed84,int,understood,framereuse.h;layerfilter.h;unitcache.h,"Game frame counter (YRpp Unsorted::CurrentFrame). Frame reuse, layer filter and unit cache only trust cached data while it is unchanged. gamemd only: those modules install only in gamemd"
 InputBlocked,global,0xa40d44,0xa8ed9c,BYTE,understood,quicksave.cpp;gameprofile.h;smoothscroll.h;wasd.cpp,"Cleared before each main menu so the F9 key is not dropped. Project notes: set after a mission ends.; GameProfile.inputLocked. Nonzero: the game owns the camera, smooth/right-drag scroll stops. What sets it unverified; no YRpp name"
+Theater_WaterSetStart,global,0xa52580,0xaa0738,int,understood,waterfx.h,First tile index of the theater WaterSet; the lunar theater stores -1
+MapClass_InvalidCell,global,0xa6f9f8,0xabdc50,CellClass,understood,waterfx.h,Cell MapClass_GetCellAt returns for coordinates off the map
 PlanningModeActive,global,0xa767a4,0xac4cf4,bool,understood,healerescort.cpp,planningMode; true while waypoint planning mode is on; clicks then only record the target
 ParticleDeleteQueue,global,0xac0cd8,0xb0f698,DynamicVectorClass<void*>,understood,quicksave.cpp,Our field deleteQueue; particles in it count as owned. Owning class unverified; not in YRpp by address.
 AttackMoveArmed,global,0xac1330,0xb0fe58,BYTE,understood,attackmove.cpp;RA2-MAP-ADDRESS.md,AttackMoveProfile.armFlag; we set it to 1 to arm attack move for the next click; Sticky attack move flag read by the Ctrl+Shift check; cleared by 0x731CF0 and 0x731D00 (YR)
@@ -180,17 +193,16 @@ VoxelStagingDirtyRect,global,,0xb1cfc0,RectangleStruct,understood,unitcache.h,kD
 VoxelStagingSurface,global,,0xb1d13c,BSurface*,understood,unitcache.h,kStaging: 8-bit staging surface (pitch 256) the unit's voxel parts are drawn into; pixels via +0x14. Name unverified. gamemd only
 NetworkEvent.Kind,field,0x0,0x0,BYTE,understood,healerescort.cpp,event[0]; YRpp NetworkEvent.Kind
 NetworkEvent.HouseIndex,field,0x2,0x2,BYTE,understood,healerescort.cpp,event[2]; YRpp NetworkEvent.HouseIndex
-AbstractClass.UniqueID,field,,0x10,DWORD,understood,unitcache.h,"kUniqueId; unitcache stores it as the cache id to catch a unit pointer reused by a new unit. YRpp: +0 to +0xC are the four interface vtable pointers, UniqueID is +0x10 and AbstractFlags +0x14"
 CommandClass.vt_GetName,field,0x4,0x4,__thiscall const char*(CommandClass*),understood,commands.cpp,vtable[1]; used to find a stock command by name. Slot 0 is the destructor
 ConvertClass.BytesPerPixel,field,0x4,0x4,int,understood,gameprofile.h;hwcursor.cpp,"Must be 2 for the hardware cursor; offset from the ConvertClass struct in gameprofile.h, matches YRpp"
 DynamicVectorClass.Items,field,0x4,0x4,T *,understood,quicksave.cpp,"Our GameVector layout: vtable, items, capacity, two bools, count."
-Surface.Width,field,,0x4,int,understood,framereuse.h,Surface width (YRpp Surface::Width). gamemd only
+Surface.Width,field,0x4,0x4,int,understood,framereuse.h;waterfx.h,Surface width (YRpp Surface::Width)
 VectorClass.Items,field,0x4,0x4,T*,understood,commands.cpp,CommandVector.items
 WWMouseClass.Image,field,0x4,0x4,SHPStruct*,understood,hwcursor.cpp,Cursor shape the hook converts (YRpp Image); same offset used for both exes
 SHPStruct.Frames,field,0x6,,short,understood,hwcursor.cpp,Frame count checked before reading a frame header. Used only on RA2 (gamemd calls GetPixels)
 CommandClass.vt_GetUIName,field,0x8,0x8,__thiscall const wchar_t*(CommandClass*),understood,commands.cpp,ModCommand mirrors this slot order
 SHPFile.FirstFrame,field,0x8,,SHPFrame[],understood,hwcursor.cpp,"Frame headers start here, 0x18 bytes each (YRpp SHPFrame). RA2 only. A SHPReference (Type 0xFFFF) is not handled; whether the RA2 mouse SHP can be one is unverified"
-Surface.Height,field,,0x8,int,understood,framereuse.h,Surface height (YRpp Surface::Height). gamemd only
+Surface.Height,field,0x8,0x8,int,understood,framereuse.h;waterfx.h,Surface height (YRpp Surface::Height)
 VectorClass.Capacity,field,0x8,0x8,int,understood,commands.cpp,CommandVector.capacity
 VectorClass.vt_SetCapacity,field,0x8,0x8,"__thiscall bool(VectorClass*, int capacity, void** mem)",understood,commands.cpp,vtable[2] of CommandClass_Array; called to grow it
 WWMouseClass.ImageFrameIndex,field,0x8,0x8,int,understood,hwcursor.cpp,Cursor frame (YRpp ImageFrameIndex); same offset used for both exes
@@ -198,6 +210,7 @@ CommandClass.vt_GetUICategory,field,0xc,0xc,__thiscall const wchar_t*(CommandCla
 WWMouseClass.RefCount,field,0xc,0xc,int,understood,hwcursor.cpp,"OnCaptureMouse shows the OS cursor when >= 0, hides when negative (YRpp RefCount); same offset used for both exes"
 WWMouseClass.vt_HideCursor,field,0xc,0xc,void __thiscall(WWMouseClass*),understood,quicksave.cpp,"YRpp slot order ~, Draw, IsRefCountNegative, HideCursor. Called before the main menu quick load."
 VectorClass.IsAllocated,field,0xd,0xd,bool,understood,commands.cpp,"CommandVector.isAllocated; growth refused if not allocated and capacity nonzero. Byte 0xC is YRpp IsInitialized (our isReference, unused)"
+AbstractClass.UniqueID,field,,0x10,DWORD,understood,unitcache.h,"kUniqueId; unitcache stores it as the cache id to catch a unit pointer reused by a new unit. YRpp: +0 to +0xC are the four interface vtable pointers, UniqueID is +0x10 and AbstractFlags +0x14"
 CommandClass.vt_GetUIDescription,field,0x10,0x10,__thiscall const wchar_t*(CommandClass*),understood,commands.cpp,ModCommand mirrors this slot order
 DynamicVectorClass.Count,field,0x10,0x10,int,understood,commands.cpp;quicksave.cpp,CommandVector.count; Our GameVector layout.
 WWMouseClass.vt_ShowCursor,field,0x10,0x10,void __thiscall(WWMouseClass*),understood,quicksave.cpp,Called when the main menu quick load fails.
@@ -215,12 +228,14 @@ CommandClass.vt_Execute,field,0x20,0x20,"__thiscall void(CommandClass*, int)",un
 SwizzleManagerClass.Swizzles_New.Items,field,0x20,0x20,SwizzlePointerClass *,understood,quicksave.cpp,"Read off ESI at SwizzleFixupMissAssert; {old,new} pairs used to find the object owning a missed field. YRpp Swizzles_New vector at +0x1C. Same offset in both exes in our code."
 WWMouseClass.XY1.Y,field,0x20,0x20,int,understood,hwcursor.cpp,Hotspot Y = XY1.Y - Rect1.Y; same offset used for both exes
 AbstractTypeClass.ID,field,,0x24,char[0x18],understood,rgdiag.cpp,YRpp ID; logged as the type name. gamemd only in our code.
+CellClass.MapCoords,field,0x24,0x24,CellStruct,understood,waterfx.h,Same in both exes: the cell draw code reads the same offsets
 GScreenClass.vt_GetInputAndUpdate,field,0x24,0x24,"void __thiscall(GScreenClass*, DWORD*, int*, int*)",understood,RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py,Vtable offset; ghidra script finds it as the slot that ends in ret 0xC and calls +0x28
 GScreenClass.vt_Update,field,0x28,0x28,"void __thiscall(GScreenClass*, const int& keyCode, const Point2D& mouse)",seen,RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py,Called by GetInputAndUpdate (signature from YRpp)
 AbstractClass.vt_WhatAmI,field,0x2c,0x2c,__thiscall int(AbstractClass*),understood,healerescort.cpp;layerfilter.h,"VT_WHATAMI; vtable offset; 1=unit, 0x0F=infantry; Primary vtable offset; matches YRpp AbstractClass::WhatAmI after the 8 IPersistStream entries. gamemd only use"
 SwizzleManagerClass.Swizzles_New.Count,field,0x2c,0x2c,int,understood,quicksave.cpp,Pair count for the search above. Same offset in both exes in our code.
 HouseClass.ArrayIndex,field,0x30,0x30,int,understood,healerescort.cpp,HOUSE_ARRAY_INDEX; compared with the event house index
 WWMouseClass.vt_GetCoords,field,0x34,0x34,"Point2D* __thiscall(WWMouseClass*, Point2D* buffer)",understood,rightscroll.h,Vtable offset used on both exes (YRpp WWMouseClass::GetCoords)
+CellClass.IsoTileTypeIndex,field,0x38,0x38,int,understood,waterfx.h,Read by CellClass_IsTileWater
 GScreenClass.vt_DrawOnTop,field,0x3c,0x3c,void __thiscall(GScreenClass*),understood,wasd.cpp;RA2-MAP-ADDRESS.md;ghidra-derive-ra2.py,Vtable offset; renders the layers and presents the scene (YRpp DrawOnTop)
 GScreenClass.vt_Draw,field,0x40,0x40,,seen,RA2-MAP-ADDRESS.md,"Map.Draw, called by DrawOnTop (doc, RA2 body)"
 GScreenClass.vt_vt_entry_44,field,0x44,0x44,,seen,RA2-MAP-ADDRESS.md,"Called at the end of DrawOnTop (doc, RA2 body); YRpp vt_entry_44"
@@ -229,18 +244,24 @@ WWMouseClass.Rect1.X,field,0x48,0x48,int,understood,hwcursor.cpp,Subtracted from
 WWMouseClass.Rect1.Y,field,0x4c,0x4c,int,understood,hwcursor.cpp,Subtracted from XY1.Y for the hotspot; same offset used for both exes
 WWMouseClass.Rect1.Width,field,0x50,0x50,int,understood,hwcursor.cpp,Cursor image width; hook needs 1..256; same offset used for both exes
 WWMouseClass.Rect1.Height,field,0x54,0x54,int,understood,hwcursor.cpp,Cursor image height; hook needs 1..256; same offset used for both exes
-Surface.vt_Lock,field,,0x5c,"void* __thiscall(Surface*, int x, int y)",understood,framereuse.h,"Vtable offset; frame reuse locks at 0,0 (YRpp Surface::Lock). gamemd only"
+Surface.vt_Lock,field,0x5c,0x5c,"void* __thiscall(Surface*, int x, int y)",understood,framereuse.h;waterfx.h,"Vtable offset; frame reuse locks at 0,0 (YRpp Surface::Lock). RA2 DSurface vtable 0x7a0be4 has the same slots (RTTI)"
 TacticalClass.vt_Update,field,0x5c,0x5c,void __thiscall(TacticalClass*),understood,wasd.cpp;RA2-MAP-ADDRESS.md,"Vtable offset called first in the idle-render sequence, before DrawOnTop; applies the pending camera (comment in rightscroll.h). Slot matches YRpp AbstractClass::Update"
-Surface.vt_Unlock,field,,0x60,bool __thiscall(Surface*),understood,framereuse.h,Vtable offset (YRpp Surface::Unlock). gamemd only
-Surface.vt_GetBytesPerPixel,field,,0x70,int __thiscall(Surface*),understood,framereuse.h,Vtable offset; must return 2 (YRpp). gamemd only
-Surface.vt_GetPitch,field,,0x74,int __thiscall(Surface*),understood,framereuse.h,Vtable offset; bytes per scanline (YRpp). gamemd only
+Surface.vt_Unlock,field,0x60,0x60,bool __thiscall(Surface*),understood,framereuse.h;waterfx.h,Vtable offset (YRpp Surface::Unlock). RA2 DSurface vtable 0x7a0be4 has the same slots (RTTI)
+Surface.vt_GetBytesPerPixel,field,0x70,0x70,int __thiscall(Surface*),understood,framereuse.h;waterfx.h,Vtable offset; must return 2 (YRpp). RA2 DSurface vtable 0x7a0be4 has the same slots (RTTI)
+ObjectClass.IsOnMap,field,0x74,0x74,bool,understood,waterfx.h,YRpp IsOnMap. RA2 offset from functions with identical instruction sequences
+Surface.vt_GetPitch,field,0x74,0x74,int __thiscall(Surface*),understood,framereuse.h;waterfx.h,Vtable offset; bytes per scanline (YRpp). RA2 DSurface vtable 0x7a0be4 has the same slots (RTTI)
+ObjectClass.InLimbo,field,0x76,0x81,bool,understood,waterfx.h,YRpp InLimbo. RA2 offset from functions with identical instruction sequences
 ObjectClass.vt_GetTechnoType,field,0x80,0x84,TechnoTypeClass *__thiscall(ObjectClass*),understood,rangedguard.cpp;rgdiag.cpp,YRpp slot GetTechnoType (by counting YRpp virtuals; vt_entry labels agree).
+ObjectClass.OnBridge,field,0x79,0x8c,bool,understood,waterfx.h,YRpp OnBridge. RA2 offset from functions with identical instruction sequences
+ObjectClass.IsAlive,field,0x7d,0x90,bool,understood,waterfx.h,YRpp IsAlive. RA2 offset from functions with identical instruction sequences
 ObjectClass.IsVisible,field,,0x99,bool,understood,framereuse.h,"FootStub writes 1 for objects it skips, so they still count as on screen. YRpp ObjectClass::IsVisible; that esi is an ObjectClass is unverified. gamemd only"
+ObjectClass.Location,field,0x88,0x9c,CoordStruct,understood,waterfx.h,"YRpp Location. Read by ObjectClass::GetCoords (game 0x5d4e40, gamemd 0x5f65a0)"
 MissionClass.CurrentMission,field,0x98,0xac,Mission (int),understood,rangedguard.cpp;rgdiag.cpp,YRpp CurrentMission. 11 = area guard.
-TacticalClass.VisibleArea.X,field,,0xb0,int,understood,framereuse.h,"Camera pixel X; frame reuse scroll delta is its change since the snapshot (YRpp VisibleArea, RectangleStruct). gamemd only"
-TacticalClass.VisibleArea.Y,field,,0xb4,int,understood,framereuse.h,Camera pixel Y; see VisibleArea.X. gamemd only
+TacticalClass.VisibleArea.X,field,0xb0,0xb0,int,understood,framereuse.h;waterfx.h,"Camera pixel X; frame reuse scroll delta is its change since the snapshot (YRpp VisibleArea, RectangleStruct)"
+TacticalClass.VisibleArea.Y,field,0xb4,0xb4,int,understood,framereuse.h;waterfx.h,Camera pixel Y; see VisibleArea.X
 ParticleSystemClass.Particles,field,0xa8,0xbc,DynamicVectorClass<ParticleClass*>,understood,quicksave.cpp,YRpp member Particles. Particles listed here count as owned.
 TacticalClass.PanRate,field,0xd8,0xd8,float,understood,smoothscroll.h;wasd.cpp,"kPanRate: nonzero while the game pans the camera itself, so smooth scroll yields. YRpp field_D8"
+CellClass.Level,field,0x11b,0x11b,char,understood,waterfx.h,Height level; 15 pixels per level
 ParticleClass.ParticleSystem,field,0x114,0x124,ParticleSystemClass *,understood,quicksave.cpp,YRpp member ParticleSystem. Nulled when it points to a system missing from ParticleSystemClass_Array.
 ObjectClass.vt_CellClickedAction,field,0x134,0x140,"__thiscall bool(ObjectClass*, int action, CellStruct* cell, ?, ?)",understood,healerescort.cpp,"cellSlot; vtable offset; 4 stack args (ret 10h), cell as two shorts. YRpp vt_entry_140 (no name)"
 ObjectClass.vt_ClickedAction,field,0x138,0x144,"__thiscall bool(ObjectClass*, int action, ObjectClass* target, bool)",understood,healerescort.cpp,clickSlot; vtable offset; YRpp ClickedAction. Our handler also reads a group action from the caller stack ([esp+0x44])
@@ -251,6 +272,7 @@ ObjectClass.vt_GetCurrentMission,field,0x16c,0x184,__thiscall int(ObjectClass*),
 HouseClass.CurrentPlayer,field,0x134,0x1ec,bool,seen,rangedguard.cpp,"Operand of mov al,[ecx+off] in ControlledByHuman's expected bytes. YRpp ControlledByHuman reads CurrentPlayer first; member match unverified."
 TechnoClass.Focus,field,,0x218,AbstractClass *,seen,rgdiag.cpp,Our name OFF_ARCHIVE; YRpp Focus (member before Owner). Only logged. gamemd only in our code.
 TechnoClass.Owner,field,0x1b4,0x21c,HouseClass*,understood,attackmove.cpp;rangedguard.cpp;rgdiag.cpp;healerescort.cpp,"owner; YRpp member name, offset match to YRpp layout unverified; YRpp Owner."
+TechnoClass.CloakState,field,0x1b8,0x220,int,understood,waterfx.h,YRpp CloakState; 1 and 2 are cloaking and cloaked. RA2 offset from functions with identical instruction sequences
 TechnoClass.Deactivated,field,,0x298,bool,understood,healerescort.cpp,"deactivatedOffset; YRpp member name, offset match unverified. When set the healer is left alone. gamemd only: the game row holds 0, which turns the check off (reason not stated)"
 TechnoClass.Target,field,0x228,0x2b4,AbstractClass *,understood,rangedguard.cpp;rgdiag.cpp,YRpp Target. Also the operand in AreaGuard_ScanDoneTargetCheck bytes.
 TechnoClass.vt_ClickedMission,field,0x320,0x378,"__thiscall bool(TechnoClass*, int mission, ObjectClass* target, CellClass*, CellClass*)",understood,healerescort.cpp,assignMissionSlot; vtable offset; YRpp ClickedMission. We assign Area Guard (11) on the escorted unit
