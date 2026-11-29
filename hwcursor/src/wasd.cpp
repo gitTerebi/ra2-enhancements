@@ -71,10 +71,12 @@ static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool mi
         FrameReuse::g_scrollFrame = true;
         FrameReuse::g_midLogic = midLogic;
         g_frameStart = (DWORD)PresentClock::Now();
+        BYTE *hover = FrameReuse::ShowHover();
         // Original idle-render sequence at RA2 540A61 / YR 55E261.
         (*(Method **)tactical)[0x5C / 4](tactical);
         // GScreenClass::DrawOnTop renders layers and presents the complete scene.
         (*(Method **)map)[0x3C / 4](map);
+        FrameReuse::HideHover(hover);
         FrameReuse::g_scrollFrame = FrameReuse::g_midLogic = false;
         g_frameStart = 0;
         LONGLONG cost = PresentClock::Now() - start - waited;
@@ -239,7 +241,9 @@ static void __fastcall TickRender(void *map, void *)
                                                    ? g_tickDrawFrom + PresentClock::Now() - g_tickStart : 0);
     FrameReuse::g_scrollFrame = FrameReuse::g_installed && FrameReuse::g_hoverHooked && FrameReuse::g_scrollInput;
     g_frameStart = (DWORD)PresentClock::Now();
+    BYTE *hover = FrameReuse::ShowHover();
     ((Method)kRender)(map);
+    FrameReuse::HideHover(hover);
     g_frameStart = 0;
     FrameReuse::g_scrollFrame = false;
     g_midArmed = g_midHooked && FrameReuse::g_scrollInput;

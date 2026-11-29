@@ -18,7 +18,8 @@ namespace FrameReuse
     static const DWORD kTipDrawSlot = 0x007F74D4;
     static const DWORD kTipDraw = 0x00478E30;
     static const DWORD kHoverSet = 0x004AAEEC;
-    static const DWORD kHoverDraw = 0x006F5E37;
+    static const DWORD kTechnoItems = 0x00A8EC7C;
+    static const DWORD kTechnoCount = 0x00A8EC88;
     static const int kMarginX = 0x168;
     static const int kMarginY = 0xB4;
 
@@ -232,27 +233,34 @@ namespace FrameReuse
         }
     }
 
+    inline BYTE *ShowHover()
+    {
+        BYTE *hover = (BYTE *)g_hoverObject;
+        if (!hover || hover[0x431])
+            return NULL;
+        BYTE **items = *(BYTE ***)kTechnoItems;
+        int count = *(int *)kTechnoCount;
+        for (int i = 0; i < count; ++i)
+            if (items[i] == hover)
+            {
+                hover[0x431] = 1;
+                return hover;
+            }
+        return NULL;
+    }
+
+    inline void HideHover(BYTE *shown)
+    {
+        if (shown)
+            shown[0x431] = 0;
+    }
+
     static __declspec(naked) void HoverStub()
     {
         __asm {
             mov byte ptr [edi + 0x431], 1
             mov dword ptr [g_hoverObject], edi
             push 0x004AAEF3
-            ret
-        }
-    }
-
-    static __declspec(naked) void HoverDrawStub()
-    {
-        __asm {
-            mov al, byte ptr [ebp + 0x431]
-            test al, al
-            jnz done
-            cmp ebp, dword ptr [g_hoverObject]
-            jne done
-            mov al, 1
-        done:
-            push 0x006F5E3D
             ret
         }
     }
@@ -289,16 +297,14 @@ namespace FrameReuse
     {
         static const BYTE footDraw[6] = {0x8B, 0x16, 0x8D, 0x44, 0x24, 0x18};
         static const BYTE hoverSet[7] = {0xC6, 0x87, 0x31, 0x04, 0x00, 0x00, 0x01};
-        static const BYTE hoverDraw[8] = {0x8A, 0x85, 0x31, 0x04, 0x00, 0x00, 0x84, 0xC0};
         static const DWORD tipDraw = kTipDraw;
         if (!CallGoesTo(kObjectsCall, kDrawObjects) || !CallGoesTo(kStageEndCall, kOreGlitter) ||
             !BytesAt(kFootDraw, footDraw, sizeof(footDraw)) ||
             !BytesAt(kTipDrawSlot, (const BYTE *)&tipDraw, sizeof(tipDraw)))
             return;
-        if (BytesAt(kHoverSet, hoverSet, sizeof(hoverSet)) && BytesAt(kHoverDraw, hoverDraw, sizeof(hoverDraw)))
+        if (BytesAt(kHoverSet, hoverSet, sizeof(hoverSet)))
         {
             WriteJmp(kHoverSet, HoverStub, sizeof(hoverSet));
-            WriteJmp(kHoverDraw, HoverDrawStub, 6);
             g_hoverHooked = true;
         }
         g_check = DdrawIniFlag("framereusecheck");
