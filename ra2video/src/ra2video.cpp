@@ -40,8 +40,43 @@ static char g_ini[MAX_PATH];
 static char g_resIni[MAX_PATH];
 static char g_dir[MAX_PATH];
 static const char *kGameInis[] = {"RA2MD.ini", "RA2.ini", "RA2MO.ini"};
-static HWND g_render, g_output, g_status;
+static HWND g_render, g_output, g_status, g_fpsCap;
 static HWND g_pass[3];
+
+#define MAX_CAPS 8
+static int g_capValue[MAX_CAPS];
+static int g_capCount;
+static int g_refresh;
+
+static void BuildCapList()
+{
+    DEVMODEA mode = {};
+    mode.dmSize = sizeof(mode);
+    g_refresh = EnumDisplaySettingsA(NULL, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1
+                    ? (int)mode.dmDisplayFrequency
+                    : 60;
+    g_capCount = 0;
+    for (int n = 1; n <= MAX_CAPS && (n == 1 || g_refresh / n >= 30); ++n)
+    {
+        char label[64];
+        if (n == 1)
+            _snprintf(label, sizeof(label), "%d fps (display refresh)", g_refresh);
+        else
+            _snprintf(label, sizeof(label), "%d fps", (g_refresh + n / 2) / n);
+        g_capValue[g_capCount++] = n == 1 ? 0 : (g_refresh + n - 1) / n;
+        SendMessageA(g_fpsCap, CB_ADDSTRING, 0, (LPARAM)label);
+    }
+}
+
+static int CapIndex(int cap)
+{
+    if (cap <= 0)
+        return 0;
+    int n = (int)((double)g_refresh / cap + 0.95);
+    if (n < 1)
+        n = 1;
+    return n > g_capCount ? g_capCount - 1 : n - 1;
+}
 
 #define MAX_SHADERS 512
 static char g_shaders[MAX_SHADERS][MAX_PATH];
@@ -620,9 +655,20 @@ static void Apply()
     }
     WriteBoth("shader", chain);
 
+    int capSel = (int)SendMessageA(g_fpsCap, CB_GETCURSEL, 0, 0);
+    if (capSel < 0 || capSel >= g_capCount)
+        capSel = 0;
+    _snprintf(buf, sizeof(buf), "%d", g_capValue[capSel]);
+    WritePrivateProfileStringA("ddraw", "scrollfps", buf, g_ini);
+    char capLabel[64] = {};
+    SendMessageA(g_fpsCap, CB_GETLBTEXT, capSel, (LPARAM)capLabel);
+    WriteBoth("maxfps", "-1");
+    WritePrivateProfileStringA(NULL, NULL, NULL, g_ini);
+    WritePrivateProfileStringA(NULL, NULL, NULL, g_resIni);
+
     char msg[400];
-    _snprintf(msg, sizeof(msg), "%dx%d written to %s. Restart the game.",
-              rw, rh, written[0] ? written : "NO game ini - none found");
+    _snprintf(msg, sizeof(msg), "%dx%d written to %s, fps cap %s. Restart the game.",
+              rw, rh, written[0] ? written : "NO game ini - none found", capLabel);
     SetWindowTextA(g_status, msg);
 }
 
@@ -655,6 +701,8 @@ static void LoadCurrent()
 
     int w = GetPrivateProfileIntA("ddraw", "width", 0, g_ini);
     int h = GetPrivateProfileIntA("ddraw", "height", 0, g_ini);
+
+    SendMessageA(g_fpsCap, CB_SETCURSEL, CapIndex(GetPrivateProfileIntA("ddraw", "scrollfps", 0, g_ini)), 0);
 
     BuildSizeList(sw > 0 ? sw : 4, sh > 0 ? sh : 3);
 
@@ -730,17 +778,24 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                                       S(14), S(154 + i * 30), S(380), S(400), h, (HMENU)(105 + i), NULL, NULL);
         }
 
+        HWND l4 = CreateWindowA("STATIC", "FPS cap",
+                                WS_CHILD | WS_VISIBLE, S(14), S(252), S(180), S(18), h, NULL, NULL, NULL);
+        g_fpsCap = CreateWindowA("COMBOBOX", NULL,
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                 S(194), S(248), S(200), S(300), h, (HMENU)108, NULL, NULL);
+        BuildCapList();
+
         HWND apply = CreateWindowA("BUTTON", "Apply",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                                   S(234), S(252), S(76), S(26), h, (HMENU)103, NULL, NULL);
+                                   S(234), S(286), S(76), S(26), h, (HMENU)103, NULL, NULL);
         HWND close = CreateWindowA("BUTTON", "Close",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                   S(318), S(252), S(76), S(26), h, (HMENU)104, NULL, NULL);
+                                   S(318), S(286), S(76), S(26), h, (HMENU)104, NULL, NULL);
         g_status = CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE,
-                                 S(14), S(288), S(380), S(34), h, NULL, NULL, NULL);
+                                 S(14), S(322), S(380), S(34), h, NULL, NULL, NULL);
 
         HWND kids[] = {l1, g_render, l2, g_output, l3, g_pass[0], g_pass[1], g_pass[2],
-                       apply, close, g_status};
+                       l4, g_fpsCap, apply, close, g_status};
         for (int i = 0; i < _countof(kids); ++i)
             SendMessageA(kids[i], WM_SETFONT, (WPARAM)g_font, TRUE);
 
@@ -809,7 +864,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show)
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                            CW_USEDEFAULT, CW_USEDEFAULT, 424, 254, NULL, NULL, inst, NULL);
 
-    RECT want = {0, 0, S(410), S(332)};
+    RECT want = {0, 0, S(410), S(366)};
     AdjustWindowRect(&want, (DWORD)GetWindowLongA(h, GWL_STYLE), FALSE);
     int cw = want.right - want.left;
     int ch = want.bottom - want.top;
