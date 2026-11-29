@@ -6,6 +6,7 @@ void InstallCampaignSpeed();
 void InstallQueueBatch();
 void InstallSelectVoice();
 void InstallHealerEscort();
+void InstallHealerTargets();
 void InstallRangedGuard();
 void InstallRangedGuardDiag();
 void InstallQuickSave();

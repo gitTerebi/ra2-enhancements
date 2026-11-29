@@ -12,6 +12,7 @@ static void InstallAll()
     InstallPatch("shift queue", InstallQueueBatch);
     InstallPatch("select voice", InstallSelectVoice);
     InstallPatch("healer escort", InstallHealerEscort);
+    InstallPatch("healer targets", InstallHealerTargets);
     InstallPatch("ranged guard", InstallRangedGuard);
     InstallRangedGuardDiag();
     InstallPatch("quick save", InstallQuickSave);

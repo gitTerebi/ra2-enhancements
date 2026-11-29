@@ -99,6 +99,8 @@ FootClass, and gives the unit a plain Move or Attack mission.
 | Threat search, base TechnoClass (class overrides add method bits and call it) | `0x006C6530` | `0x006F8DF0` |
 | Cell evaluator, and its four spiral calls in the threat search | `0x006C6130` at `0x006C6AF3`, `0x006C6CA0`, `0x006C6E86`, `0x006C7033` | `0x006F8960` at `0x006F9440`, `0x006F95ED`, `0x006F97CE`, `0x006F9982` |
 | Object evaluator, and its air target call in the threat search | `0x006C5570` at `0x006C6961` | `0x006F7CA0` at `0x006F92AC` |
+| Object evaluator, CombatDamage call after the allied test (`push -1`, `mov ecx,edi`, call), and its reject exit; Phobos replaces the health ratio call after it at `0x006F7F51` | `0x006C5783` to `0x006C16F0`, exit `0x006C611A` | `0x006F7F36` to `0x006F3970`, exit `0x006F894F` |
+| HouseClass type pointer, HouseTypeClass MultiplayPassive byte (read by the `MultiplayPassive` INI load) | `+0x34`, `+0x1A6` (load `0x004F9786`) | `+0x34`, `+0x1A6` (load `0x00511A8F`) |
 | Spiral early exit test (best object register, then radius/4 and radius/2 checks) | `0x006C719F` (`test ecx,ecx`) | `0x006F9AEA` (`test ebx,ebx`) |
 
 Evidence, YR build (the RA2 build matches instruction for instruction):

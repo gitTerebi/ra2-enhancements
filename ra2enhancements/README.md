@@ -35,6 +35,12 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   Every selected healer gets the same escort instead, with flanks set by the last waypoint. A
   path with no armed unit on it runs as in the stock game. The escort order goes out as a
   normal network event, so it also works in multiplayer.
+- **Healers leave civilian vehicles alone.** In the campaign, a Repair IFV, a Mechanic or a
+  Medic on guard would drive off to fix map decorations such as civilian cars, because the
+  civilian house counts as an ally. Now your healers skip any unit owned by a civilian house
+  (a country with `MultiplayPassive=yes`, such as Neutral and Special) when they look for a
+  patient on their own. This is the same rule the stock game already applies in
+  multiplayer. You can still order a healer to fix a civilian vehicle by clicking it.
 - **Spawner units fight on Guard Area.** Units with `CanPassiveAquire=no` never pick their
   own targets. Now your own spawner units (any unit with `Spawns=`) pick targets while they
   are on Guard Area (the Guard Area key, G by default). In stock RA2 that is the Aircraft
@@ -176,6 +182,7 @@ three levels above this folder.
 | `src/shiftqueue.cpp` | shift-click queues five |
 | `src/healerescort.cpp` | healer escort hooks |
 | `src/escort.h` | pairs healers with armed units across the width of the army |
+| `src/healertargets.cpp` | your healers skip civilian units when they pick a patient |
 | `src/attackmove.cpp` | the Attack Move key, yellow order lines, and the wider attack move search |
 | `src/rangedguard.cpp` | lets your spawner units on Guard Area pick targets at weapon range |
 
