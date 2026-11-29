@@ -15,6 +15,8 @@ static DWORD g_scrollResume;
 static bool g_rendering;
 static volatile DWORD g_frameStart;
 static LONGLONG g_tickStart;
+static LONGLONG g_tickDrawFrom;
+static LONGLONG g_lastTickCost;
 static bool g_tickMoved;
 static FILE *g_camTrace;
 static int g_camTraceLines;
@@ -55,8 +57,9 @@ static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool mi
     bool rightMoved = RightScroll::Sample(g_game->mapInstance, g_game->tacticalInstance);
     double drag[2];
     bool dragging = RightScroll::Wanted(g_game->mapInstance, drag);
+    LONGLONG drawFrom = 0;
     if (!target)
-        target = fresh ? PresentClock::ShownTarget(start, PresentClock::g_freshCost) : PresentClock::CameraTarget(start);
+        target = PresentClock::ShownTarget(start, fresh ? PresentClock::g_freshCost : PresentClock::g_reuseCost, drawFrom, true);
     SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked, target, drag, true);
     bool moved = SmoothScroll::g_moved || rightMoved;
     if (moved)
@@ -64,7 +67,7 @@ static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool mi
         void *tactical = *(void **)g_game->tacticalInstance;
         void *map = (void *)g_game->mapInstance;
         typedef void (__thiscall *Method)(void *);
-        LONGLONG waited = PresentClock::WaitToDraw();
+        LONGLONG waited = PresentClock::WaitToDraw(drawFrom);
         FrameReuse::g_scrollFrame = true;
         FrameReuse::g_midLogic = midLogic;
         g_frameStart = (DWORD)PresentClock::Now();
@@ -78,6 +81,9 @@ static void DrawCameraFrame(LONGLONG start, LONGLONG target, bool fresh, bool mi
         PresentClock::RecordCost(cost, start);
         if (FrameReuse::g_installed)
             PresentClock::AddCost(fresh ? PresentClock::g_freshCost : PresentClock::g_reuseCost, cost);
+        if (fresh && g_lastTickCost)
+            PresentClock::AddCost(PresentClock::g_tickFreshCost, g_lastTickCost + cost);
+        g_lastTickCost = 0;
     }
     CamTrace(midLogic ? 4 : dragging || rightMoved ? 2 : 0, start, moved);
     g_rendering = false;
@@ -178,7 +184,13 @@ extern "C" __declspec(dllexport) LONGLONG __cdecl ScrollRenderDue(LONGLONG now)
     FrameReuse::g_scrollInput = g_scrollHooked && ScrollInputActive();
     if (!FrameReuse::g_scrollInput)
         return MAXLONGLONG;
-    return PresentClock::RenderDue(now);
+    bool fresh = FrameReuse::g_installed && FrameReuse::Fresh();
+    return PresentClock::RenderDue(now, fresh ? PresentClock::g_freshCost.value : PresentClock::g_reuseCost.value);
+}
+
+extern "C" __declspec(dllexport) int __cdecl PresentSlot(LONGLONG now)
+{
+    return PresentClock::PresentSlot(now) ? 1 : 0;
 }
 
 extern "C" __declspec(dllexport) LONGLONG __cdecl ScrollTickAt(LONGLONG deadline)
@@ -209,7 +221,7 @@ extern "C" __declspec(noinline) void __cdecl ScrollTickC(void *map, DWORD caller
         double drag[2];
         RightScroll::Wanted(g_game->mapInstance, drag);
         SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked,
-                           tick ? PresentClock::ShownTarget(start, PresentClock::g_tickCost)
+                           tick ? PresentClock::ShownTarget(start, PresentClock::g_tickCost, g_tickDrawFrom, false)
                                 : PresentClock::CameraTarget(start), drag, false);
         g_tickStart = tick ? start : 0;
         g_tickMoved = SmoothScroll::g_moved;
@@ -223,7 +235,8 @@ static const DWORD kRender = 0x004F4480;
 static void __fastcall TickRender(void *map, void *)
 {
     typedef void (__thiscall *Method)(void *);
-    LONGLONG waited = PresentClock::WaitToDraw();
+    LONGLONG waited = PresentClock::WaitToDraw(g_tickStart && g_tickMoved && g_tickDrawFrom
+                                                   ? g_tickDrawFrom + PresentClock::Now() - g_tickStart : 0);
     FrameReuse::g_scrollFrame = FrameReuse::g_installed && FrameReuse::g_hoverHooked && FrameReuse::g_scrollInput;
     g_frameStart = (DWORD)PresentClock::Now();
     ((Method)kRender)(map);
@@ -234,7 +247,10 @@ static void __fastcall TickRender(void *map, void *)
     if (g_tickStart)
     {
         if (g_tickMoved)
-            PresentClock::AddCost(PresentClock::g_tickCost, PresentClock::Now() - g_tickStart - waited);
+        {
+            g_lastTickCost = PresentClock::Now() - g_tickStart - waited;
+            PresentClock::AddCost(PresentClock::g_tickCost, g_lastTickCost);
+        }
         CamTrace(3, g_tickStart, g_tickMoved);
     }
     g_tickStart = 0;
@@ -298,6 +314,9 @@ static void InstallAll()
         return;
     g_scrollHooked = true;
     OpenCamTrace();
+    char ini[MAX_PATH];
+    if (BesideExe("ddraw.ini", ini, sizeof(ini)))
+        PresentClock::g_maxFps = GetPrivateProfileIntA("ddraw", "scrollfps", 0, ini);
     ScrollSpeed::g_rate = (const int *)(strcmp(g_game->name, "gamemd") == 0 ? 0xA8EB70 : 0xA40B24);
     if (!InstallPatch("right-drag scroll", InstallRightScroll))
         RightScroll::g_profile = NULL;

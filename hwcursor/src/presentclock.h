@@ -12,7 +12,6 @@ namespace PresentClock
     static LONGLONG g_anchor;
     static LONGLONG g_refreshedAt;
     static LONGLONG g_renderedTarget;
-    static LONGLONG g_drawFrom;
     static HRESULT(WINAPI *g_getTiming)(HWND, DWM_TIMING_INFO *);
     static bool g_monitorChecked;
     static bool g_fixedPeriod;
@@ -88,6 +87,7 @@ namespace PresentClock
     static int g_costCount;
     static int g_costNext;
     static int g_divisor = 1;
+    static int g_maxFps;
     static LONGLONG g_fasterSince;
     static LONGLONG g_renderBudget;
 
@@ -101,10 +101,16 @@ namespace PresentClock
 
     static CostMedian g_tickCost;
     static CostMedian g_freshCost;
+    static CostMedian g_tickFreshCost;
     static CostMedian g_reuseCost;
     static CostMedian g_logicTailCost;
 
-    inline LONGLONG Median(const LONGLONG *samples, int count)
+    inline LONGLONG Upload()
+    {
+        return (LONGLONG)(g_period * kUploadPhaseAfterVBlank);
+    }
+
+    inline LONGLONG Percentile(const LONGLONG *samples, int count, int num, int den)
     {
         LONGLONG sorted[kCostSamples];
         memcpy(sorted, samples, sizeof(LONGLONG) * count);
@@ -115,7 +121,7 @@ namespace PresentClock
                 sorted[j] = sorted[j - 1];
                 sorted[j - 1] = t;
             }
-        return sorted[count / 2];
+        return sorted[count * num / den];
     }
 
     inline void AddCost(CostMedian &m, LONGLONG cost)
@@ -125,11 +131,24 @@ namespace PresentClock
         if (m.count < kCostSamples)
             ++m.count;
         if (m.count >= 8)
-            m.value = Median(m.samples, m.count);
+            m.value = Percentile(m.samples, m.count, 1, 2);
+    }
+
+    inline int MinDivisor()
+    {
+        if (g_maxFps <= 0 || !g_period)
+            return 1;
+        int divisor = (int)((double)g_freq / g_period / g_maxFps + 0.95);
+        if (divisor < 1)
+            return 1;
+        return divisor > kMaxDivisor ? kMaxDivisor : divisor;
     }
 
     inline void RecordCost(LONGLONG cost, LONGLONG now)
     {
+        int floor = MinDivisor();
+        if (g_divisor < floor)
+            g_divisor = floor;
         g_costs[g_costNext] = cost;
         g_costNext = (g_costNext + 1) % kCostSamples;
         if (g_costCount < kCostSamples)
@@ -137,11 +156,18 @@ namespace PresentClock
         if (g_costCount < 8 || !g_period)
             return;
 
-        LONGLONG typical = Median(g_costs, g_costCount) + g_freq / 2000;
+        LONGLONG typical = Percentile(g_costs, g_costCount, 1, 2) + g_freq / 2000;
         g_renderBudget = typical * 3 / 2;
-        int wanted = (int)((typical + g_period - 1) / g_period);
-        if (wanted < 1)
-            wanted = 1;
+        LONGLONG need = typical;
+        if (g_tickFreshCost.count >= 8)
+        {
+            LONGLONG fresh = Percentile(g_tickFreshCost.samples, g_tickFreshCost.count, 9, 10) + Upload() - g_period;
+            if (fresh > need)
+                need = fresh;
+        }
+        int wanted = (int)((need + g_period - 1) / g_period);
+        if (wanted < floor)
+            wanted = floor;
         if (wanted > kMaxDivisor)
             wanted = kMaxDivisor;
 
@@ -159,41 +185,53 @@ namespace PresentClock
         }
     }
 
+    inline LONGLONG NextTarget(LONGLONG now)
+    {
+        Refresh(now);
+        LONGLONG window = g_divisor * g_period;
+        LONGLONG next = Target(g_renderedTarget + window - g_period / 2);
+        if (next <= now)
+            next = Target(next + (now - next) / window * window + window - g_period / 2);
+        return next;
+    }
+
     inline LONGLONG CameraTarget(LONGLONG now)
     {
         if (now >= g_renderedTarget)
-        {
-            LONGLONG next = Target(now) + (g_divisor - 1) * g_period;
-            if (next - g_renderedTarget < g_period / 2)
-                next += g_period;
-            g_renderedTarget = next;
-        }
+            g_renderedTarget = NextTarget(now);
         return g_renderedTarget;
     }
 
-    inline LONGLONG ShownTarget(LONGLONG now, const CostMedian &cost)
+    inline LONGLONG DrawFrom(LONGLONG target, LONGLONG cost)
     {
-        LONGLONG target = CameraTarget(now);
+        return target - Upload() - g_period / 2 - cost;
+    }
+
+    inline LONGLONG ShownTarget(LONGLONG now, const CostMedian &cost, LONGLONG &drawFrom, bool next)
+    {
+        LONGLONG target = next ? (g_renderedTarget = NextTarget(now)) : CameraTarget(now);
+        drawFrom = 0;
         if (!cost.value)
             return target;
-        LONGLONG shown = Target(now + cost.value + (LONGLONG)(g_period * kUploadPhaseAfterVBlank) - g_freq / 2000);
+        LONGLONG shown = Target(now + cost.value + Upload() - g_freq / 2000);
         if (shown > target)
         {
-            g_renderedTarget = target = shown;
-            g_drawFrom = shown - g_period;
+            LONGLONG window = g_divisor * g_period;
+            target += (shown - target + window - 1) / window * window;
+            g_renderedTarget = target;
         }
+        drawFrom = DrawFrom(target, cost.value);
         return target;
     }
 
-    inline LONGLONG WaitToDraw()
+    inline LONGLONG WaitToDraw(LONGLONG until)
     {
         LONGLONG from = Now(), now = from;
-        while (g_drawFrom && now < g_drawFrom)
+        while (now < until)
         {
             YieldProcessor();
             now = Now();
         }
-        g_drawFrom = 0;
         return now - from;
     }
 
@@ -203,14 +241,37 @@ namespace PresentClock
             return g_renderedTarget;
         if (!g_freshCost.value || !g_reuseCost.value)
             return MAXLONGLONG;
-        LONGLONG upload = (LONGLONG)(g_period * kUploadPhaseAfterVBlank);
-        target = Target(now) + (g_divisor - 1) * g_period;
-        LONGLONG from = target - upload - g_freshCost.value - g_logicTailCost.value;
+        target = NextTarget(now);
+        LONGLONG from = target - Upload() - g_freshCost.value - g_logicTailCost.value;
         if (now < from)
             return from;
-        if (now + g_reuseCost.value + upload - g_freq / 2000 >= target)
+        LONGLONG draw = DrawFrom(target, g_reuseCost.value);
+        if (now < draw)
+            return draw;
+        if (now + g_reuseCost.value + Upload() - g_freq / 2000 >= target)
             return target;
         return now;
+    }
+
+    inline LONGLONG Shared(LONGLONG &value)
+    {
+        return InterlockedCompareExchange64(&value, 0, 0);
+    }
+
+    inline bool PresentSlot(LONGLONG now)
+    {
+        LONGLONG period = Shared(g_period);
+        if (!period)
+            return true;
+        int divisor = g_divisor > MinDivisor() ? g_divisor : MinDivisor();
+        if (divisor <= 1)
+            return true;
+        LONGLONG anchor = Shared(g_renderedTarget);
+        if (!anchor)
+            anchor = Shared(g_anchor);
+        LONGLONG slot = now - anchor + period / 2;
+        slot = slot >= 0 ? slot / period : -((period - 1 - slot) / period);
+        return slot % divisor == 0;
     }
 
     inline LONGLONG TickAt(LONGLONG deadline)
@@ -218,8 +279,9 @@ namespace PresentClock
         return Target(deadline - g_period / 2);
     }
 
-    inline LONGLONG RenderDue(LONGLONG now)
+    inline LONGLONG RenderDue(LONGLONG now, LONGLONG cost)
     {
-        return now >= g_renderedTarget ? now : g_renderedTarget;
+        LONGLONG draw = DrawFrom(NextTarget(now), cost);
+        return draw > now ? draw : now;
     }
 }
