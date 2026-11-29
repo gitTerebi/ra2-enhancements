@@ -9,6 +9,8 @@ struct REGISTERS
     DWORD _EDI, _ESI, _EBP, _ESP, _EBX, _EDX, _ECX, _EAX;
 };
 
+static const char *const kSidecars[] = {"HWCursor.dll", "WasdScroll.dll", "RA2Enhancements.dll"};
+
 #define EXPORT_FUNC(name) extern "C" __declspec(dllexport) DWORD __cdecl name(REGISTERS *R)
 
 // Syringe.exe 0.7.3.0 also images at 0x00400000

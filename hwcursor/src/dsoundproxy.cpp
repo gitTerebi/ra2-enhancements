@@ -2,8 +2,6 @@
 #include "patchguard.h"
 #include "dsoundforward.h"
 
-static const char *kSidecars[] = {"HWCursor.dll", "WasdScroll.dll", "RA2Enhancements.dll"};
-
 typedef DWORD(WINAPI *ThreadIdProc)();
 typedef HMODULE(WINAPI *LoadLibraryProc)(LPCSTR);
 typedef DWORD(__cdecl *InstallProc)(REGISTERS *);

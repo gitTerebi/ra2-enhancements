@@ -17,6 +17,8 @@ EXES = {
     "gamemd": ("gamemd.exe", "3e81a61775d2745d1dabe397325ef663cd994ffc194da4e998e3bf5d2d308600"),
 }
 SOURCE_DIRS = ["ra2enhancements/src", "hwcursor/src", "ra2video/src", "shared"]
+BOUNDS_PATH = os.path.join(REPO, "shared", "hookbounds.h")
+GENERATED = {os.path.basename(BOUNDS_PATH)}
 FIELDS = ["name", "kind", "game", "gamemd", "signature", "status", "used_by", "note"]
 KINDS = ("func", "global", "table", "code", "patch", "field")
 LABEL_KINDS = ("func", "global", "table")
@@ -234,7 +236,7 @@ def source_files():
     for d in SOURCE_DIRS:
         root = os.path.join(REPO, d)
         for name in sorted(os.listdir(root)):
-            if name.endswith((".cpp", ".h")):
+            if name.endswith((".cpp", ".h")) and name not in GENERATED:
                 yield name, os.path.join(root, name)
 
 
@@ -278,8 +280,99 @@ def check():
                                           sum(bool(r["game"] and r["gamemd"]) for r in rows)))
 
 
+class ExeImage:
+    def __init__(self, key):
+        with open(exe_path(key), "rb") as f:
+            self.data = f.read()
+        pe = struct.unpack_from("<I", self.data, 0x3C)[0]
+        self.stamp = struct.unpack_from("<I", self.data, pe + 8)[0]
+        count = struct.unpack_from("<H", self.data, pe + 6)[0]
+        first = pe + 0x18 + struct.unpack_from("<H", self.data, pe + 0x14)[0]
+        self.code = []
+        for i in range(count):
+            vsize, va, rsize, raw = struct.unpack_from("<IIII", self.data, first + 40 * i + 8)
+            flags = struct.unpack_from("<I", self.data, first + 40 * i + 36)[0]
+            if flags & 0x20000000:
+                self.code.append((IMAGE_BASE + va, IMAGE_BASE + va + min(vsize, rsize), raw))
+
+    def is_code(self, va):
+        return any(lo <= va < hi for lo, hi, _ in self.code)
+
+    def byte(self, va):
+        for lo, hi, raw in self.code:
+            if lo <= va < hi:
+                return self.data[raw + va - lo]
+        return None
+
+
+MODRM_OPCODES = (0x8B, 0x89, 0x03, 0x2B, 0x33, 0x3B, 0x85, 0x0B, 0x23, 0x87, 0x13, 0x1B, 0x0F)
+
+
+def looks_like_entry(img, va):
+    b = img.byte
+    p = va
+    while b(p - 1) in (0x90, 0xCC) and va - p < 16:
+        p -= 1
+    if p == va:
+        return (b(va - 1) == 0xC3 and b(va - 2) not in MODRM_OPCODES) or (b(va - 3) == 0xC2 and b(va - 1) == 0)
+    return b(p - 1) == 0xC3 or b(p - 3) == 0xC2 or b(p - 5) == 0xE9 or b(p - 2) == 0xEB
+
+
+def guess_bounds(img, va):
+    start = va & ~15
+    while img.is_code(start) and not looks_like_entry(img, start):
+        start -= 16
+    end = (va + 16) & ~15
+    while img.is_code(end) and not looks_like_entry(img, end):
+        end += 16
+    return start, end
+
+
+def bounds():
+    for key in EXES:
+        check_exe(key)
+    rows = [r for r in read_rows() if r["kind"] == "patch"]
+    start_ghidra()
+    project = open_project()
+    found = {}
+    try:
+        for key in EXES:
+            img = ExeImage(key)
+            program, flat = open_program(project, key)
+            fm = program.getFunctionManager()
+            ranges = {}
+            for r in rows:
+                if not r[key] or not img.is_code(int(r[key], 16)):
+                    continue
+                va = int(r[key], 16)
+                f = fm.getFunctionContaining(flat.toAddr(va))
+                if f is not None:
+                    body = f.getBody()
+                    lo, hi, guessed = body.getMinAddress().getOffset(), body.getMaxAddress().getOffset() + 1, False
+                else:
+                    (lo, hi), guessed = guess_bounds(img, va), True
+                ranges[(int(lo), int(hi))] = guessed
+            project.close(program)
+            found[key] = (img.stamp, sorted(ranges.items()))
+    finally:
+        project.close()
+    lines = ["#pragma once", "", "struct HookBounds", "{", "    DWORD stamp;",
+             "    DWORD start;", "    DWORD end;", "    bool guessed;", "};", "",
+             "static const HookBounds kHookBounds[] = {"]
+    for key in EXES:
+        stamp, ranges = found[key]
+        for (lo, hi), guessed in ranges:
+            lines.append("    {0x%08X, 0x%08X, 0x%08X, %s}," % (stamp, lo, hi, "true" if guessed else "false"))
+    lines.append("};")
+    with open(BOUNDS_PATH, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    for key in EXES:
+        ranges = found[key][1]
+        print("%s: %d functions, %d guessed" % (EXES[key][0], len(ranges), sum(g for _, g in ranges)))
+
+
 if __name__ == "__main__":
-    commands = {"apply": apply, "export": export, "check": check}
+    commands = {"apply": apply, "export": export, "check": check, "bounds": bounds}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
-        sys.exit("usage: ghidra_sync.py apply|export|check")
+        sys.exit("usage: ghidra_sync.py apply|export|check|bounds")
     commands[sys.argv[1]]()

@@ -1,5 +1,6 @@
 #include <string.h>
 #include "patchguard.h"
+#include "hookbounds.h"
 
 bool BesideExe(const char *name, char *out, size_t outSize)
 {
@@ -66,6 +67,55 @@ void SpeedLog(const char *fmt, ...)
     CloseHandle(h);
 }
 
+static const IMAGE_NT_HEADERS32 *ExeHeaders()
+{
+    const BYTE *exe = (const BYTE *)GetModuleHandleA(NULL);
+    return (const IMAGE_NT_HEADERS32 *)(exe + ((const IMAGE_DOS_HEADER *)exe)->e_lfanew);
+}
+
+static bool InExeCode(DWORD at)
+{
+    const IMAGE_NT_HEADERS32 *nt = ExeHeaders();
+    const IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    DWORD rva = at - nt->OptionalHeader.ImageBase;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i)
+        if ((sec[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) &&
+            rva - sec[i].VirtualAddress < sec[i].Misc.VirtualSize)
+            return true;
+    return false;
+}
+
+struct CodeWrite
+{
+    DWORD at;
+    DWORD n;
+};
+
+static CodeWrite g_codeWrites[512];
+static int g_codeWriteCount;
+
+extern "C" __declspec(dllexport) BOOL __cdecl PatchGuard_Wrote(DWORD at)
+{
+    for (int i = 0; i < g_codeWriteCount; ++i)
+        if (at - g_codeWrites[i].at < g_codeWrites[i].n)
+            return TRUE;
+    return FALSE;
+}
+
+static void RecordCodeWrite(DWORD at, size_t n)
+{
+    if (!InExeCode(at))
+        return;
+    if (g_codeWriteCount == _countof(g_codeWrites))
+    {
+        SpeedLog("  patch guard: too many code writes to track, %X is not excluded from the scan", at);
+        return;
+    }
+    g_codeWrites[g_codeWriteCount].at = at;
+    g_codeWrites[g_codeWriteCount].n = (DWORD)n;
+    ++g_codeWriteCount;
+}
+
 static bool Poke(DWORD at, const BYTE *bytes, size_t n)
 {
     DWORD old = 0;
@@ -74,6 +124,7 @@ static bool Poke(DWORD at, const BYTE *bytes, size_t n)
     memcpy((void *)at, bytes, n);
     VirtualProtect((void *)at, n, old, &old);
     FlushInstructionCache(GetCurrentProcess(), (void *)at, n);
+    RecordCodeWrite(at, n);
     return true;
 }
 
@@ -188,6 +239,128 @@ bool WriteJmp(DWORD at, const void *target, size_t len)
     return WriteBranch(0xE9, at, target, len);
 }
 
+static const HookBounds *BoundsFor(DWORD at)
+{
+    DWORD stamp = ExeHeaders()->FileHeader.TimeDateStamp;
+    for (int i = 0; i < _countof(kHookBounds); ++i)
+        if (kHookBounds[i].stamp == stamp && at - kHookBounds[i].start < kHookBounds[i].end - kHookBounds[i].start)
+            return &kHookBounds[i];
+    return NULL;
+}
+
+typedef BOOL(__cdecl *WroteFn)(DWORD at);
+
+struct OurWriters
+{
+    WroteFn fn[8];
+    int count;
+};
+
+static void FindOurWriters(OurWriters *w)
+{
+    w->count = 0;
+    w->fn[w->count++] = PatchGuard_Wrote;
+    HMODULE self = NULL;
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCSTR)&FindOurWriters, &self);
+    for (int i = 0; i < _countof(kSidecars) && w->count < _countof(w->fn); ++i)
+    {
+        HMODULE mod = GetModuleHandleA(kSidecars[i]);
+        WroteFn fn = !mod || mod == self ? NULL : (WroteFn)GetProcAddress(mod, "PatchGuard_Wrote");
+        if (fn)
+            w->fn[w->count++] = fn;
+    }
+}
+
+static bool WeWrote(const OurWriters *w, DWORD at)
+{
+    for (int i = 0; i < w->count; ++i)
+        if (w->fn[i](at))
+            return true;
+    return false;
+}
+
+static void ModuleName(DWORD at, char *out, size_t size)
+{
+    HMODULE mod = NULL;
+    char path[MAX_PATH];
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCSTR)at, &mod) ||
+        !GetModuleFileNameA(mod, path, sizeof(path)))
+    {
+        lstrcpynA(out, "no module", (int)size);
+        return;
+    }
+    const char *file = strrchr(path, '\\');
+    lstrcpynA(out, file ? file + 1 : path, (int)size);
+}
+
+static void ReportChange(const char *name, const HookBounds *b, DWORD at, DWORD n)
+{
+    const BYTE *p = (const BYTE *)at;
+    const char *guessed = b->guessed ? ", bounds guessed" : "";
+    if (n >= 5 && (p[0] == 0xE8 || p[0] == 0xE9))
+    {
+        DWORD target = at + 5 + *(const int *)(p + 1);
+        char module[64];
+        ModuleName(target, module, sizeof(module));
+        SpeedLog("  %s: another mod changed %d bytes at %X in function %X-%X%s, a %s to %X in %s", name, n, at,
+                 b->start, b->end, guessed, p[0] == 0xE8 ? "call" : "jump", target, module);
+    }
+    else
+        SpeedLog("  %s: another mod changed %d bytes at %X in function %X-%X%s", name, n, at, b->start, b->end,
+                 guessed);
+}
+
+static void ScanFunction(const char *name, const HookBounds *b, const OurWriters *w)
+{
+    DWORD len = b->end - b->start;
+    const BYTE *orig = OriginalBytes(b->start, len);
+    if (!orig || IsBadReadPtr((const void *)b->start, len))
+        return;
+    const BYTE *mem = (const BYTE *)b->start;
+    for (DWORD i = 0; i < len;)
+    {
+        if (mem[i] == orig[i] || WeWrote(w, b->start + i))
+        {
+            ++i;
+            continue;
+        }
+        DWORD run = i;
+        DWORD branchEnd = mem[i] == 0xE8 || mem[i] == 0xE9 ? i + 5 : i;
+        while (i < len && (i < branchEnd || (mem[i] != orig[i] && !WeWrote(w, b->start + i))))
+            ++i;
+        ReportChange(name, b, b->start + run, i - run);
+    }
+}
+
+static void ScanHookedFunctions(const char *name)
+{
+    OurWriters w;
+    FindOurWriters(&w);
+    const HookBounds *scanned[_countof(g_pending)];
+    int scannedCount = 0;
+    for (int i = 0; i < g_pendingCount; ++i)
+    {
+        DWORD at = g_pending[i].at;
+        if (!InExeCode(at))
+            continue;
+        const HookBounds *b = BoundsFor(at);
+        if (!b)
+        {
+            SpeedLog("  %s: no function bounds for %X, not scanned for other mods", name, at);
+            continue;
+        }
+        bool seen = b->start == at;
+        for (int j = 0; j < scannedCount && !seen; ++j)
+            seen = scanned[j] == b;
+        if (seen)
+            continue;
+        scanned[scannedCount++] = b;
+        ScanFunction(name, b, &w);
+    }
+}
+
 bool InstallPatch(const char *name, void (*install)())
 {
     g_collecting = true;
@@ -202,5 +375,6 @@ bool InstallPatch(const char *name, void (*install)())
     }
     for (int i = 0; i < g_pendingCount; ++i)
         Poke(g_pending[i].at, g_pending[i].bytes, g_pending[i].n);
+    ScanHookedFunctions(name);
     return g_pendingCount > 0;
 }
