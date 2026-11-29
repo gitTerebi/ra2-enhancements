@@ -67,6 +67,11 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   missions through its client, which leaves that name empty, so every mission start save was
   called `[]`. The DLL now takes the name from the client's `INI\BattleClient.ini`, for example
   `[Soviet 01: BLEED RED]`, and falls back to the map file name.
+- **Mission start saves load with working controls.** The game writes a mission start save
+  while it still holds the brief input lock it takes as a mission begins, and a load restores
+  that lock with nothing left to lift it. The mission then runs, but only Esc works, so F9 and
+  the scroll keys do nothing. After a load the DLL clears a stored lock that no trigger holds,
+  and the game then locks and unlocks input as it does at any mission start.
 - **Old quick saves heal themselves.** An earlier build saved on F5 in the middle of a frame,
   after some particles had died but before the game deleted them. Those saves hold leaked
   particles, and once their particle system is gone a later save crashes on load. Before every
@@ -178,6 +183,7 @@ three levels above this folder.
 | `src/commands.cpp` | the hotkey commands in the Keyboard menu and their default keys |
 | `src/quicksave.cpp` | F5 and F9, the main menu quick load, and the pre-save particle cleanup |
 | `src/missionsavename.cpp` | the Mental Omega mission name in mission start save titles |
+| `src/loadunlock.cpp` | the input lock cleared after a load |
 | `src/selectvoice.cpp` | one voice on select-all |
 | `src/shiftqueue.cpp` | shift-click queues five |
 | `src/healerescort.cpp` | healer escort hooks |

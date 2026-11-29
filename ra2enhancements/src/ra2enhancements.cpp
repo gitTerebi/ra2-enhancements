@@ -17,6 +17,7 @@ static void InstallAll()
     InstallRangedGuardDiag();
     InstallPatch("quick save", InstallQuickSave);
     InstallPatch("mission start save name", InstallMissionSaveName);
+    InstallPatch("load unlock", InstallLoadUnlock);
     InstallPatch("attack move", InstallAttackMove);
     InstallPatch("hotkey commands", InstallCommands);
 }
