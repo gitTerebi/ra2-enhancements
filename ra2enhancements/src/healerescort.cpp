@@ -21,10 +21,11 @@ typedef void (__fastcall *ClearPathFn)(void *foot, void *event);
 struct HealerProfile
 {
     const char *name;
-    DWORD clickSite;
+    DWORD orderEntry;
+    DWORD orderSkipFlag;
     DWORD clickSlot;
-    DWORD cellSite;
-    DWORD moveSite;
+    DWORD unitVtable;
+    DWORD infantryVtable;
     DWORD cellSlot;
     DWORD combatDamage;
     DWORD assignMissionSlot;
@@ -49,11 +50,11 @@ struct HealerProfile
 };
 
 static const HealerProfile kHealers[] = {
-    {"gamemd", 0x004AE844, 0x144, 0x004AE927, 0x004AE97C, 0x140, 0x006F3970, 0x378, 0x298,
+    {"gamemd", 0x004AE750, 0x00A8ED6B, 0x144, 0x007F5C70, 0x007EB058, 0x140, 0x006F3970, 0x378, 0x298,
      (void ***)0x00A8ECBC, (int *)0x00A8ECC8, (const bool *)0x00AC4CF4, 0x004C6CE0, 0x00637E00,
      (void **)0x00A83D4C, 0x514, 0x00639096, 0x00705D20, 0x006390C0, 0x00639E30,
      0x006386E0, (void ***)0x00A8EC7C, (int *)0x00A8EC88, 0x21C, 0x184, 0x218},
-    {"game", 0x0049E964, 0x138, 0x0049EA47, 0x0049EA9C, 0x134, 0x006C16F0, 0x320, 0,
+    {"game", 0x0049E870, 0x00A40D13, 0x138, 0x007ADDF8, 0x007A3540, 0x134, 0x006C16F0, 0x320, 0,
      (void ***)0x00A40C64, (int *)0x00A40C70, (const bool *)0x00A767A4, 0x004B65F0, 0x00614BA0,
      (void **)0x00A35DB4, 0x408, 0x00615E36, 0x006D1430, 0x00615E60, 0x00616BD0,
      0x00615480, (void ***)0x00A40C24, (int *)0x00A40C30, 0x1B4, 0x16C, 0x1B0},
@@ -63,8 +64,6 @@ static const BYTE kCombatDamageSig[16] = {0x53, 0x8B, 0x5C, 0x24, 0x08, 0x56, 0x
                                           0xFF, 0x83, 0xFB, 0xFF, 0x8B, 0xF1, 0x0F, 0x85};
 
 static const HealerProfile *g_healer;
-static DWORD g_healerSlot;
-static DWORD g_healerCellSlot;
 
 static bool IsGroundFoot(void *obj)
 {
@@ -414,59 +413,79 @@ static __declspec(naked) void SamePathCompare()
 }
 
 
-static __declspec(naked) void HealerClickedAction()
+typedef void (__stdcall *OrderFn)(void *target, DWORD cell, int groupAction);
+typedef bool (__thiscall *ObjectClickedFn)(void *foot, int action, void *target, bool flag);
+typedef bool (__thiscall *CellClickedFn)(void *foot, int action, const short *cell,
+                                         const short *cell2, bool flag);
+
+struct ClickSlots
 {
-    __asm {
-        push ecx
-        push edx
-        mov eax, [esp + 0x44]
-        push eax
-        mov eax, [esp + 0x14]
-        push eax
-        mov eax, [esp + 0x14]
-        push eax
-        push ecx
-        call HealerObjectClick
-        add esp, 0x10
-        pop edx
-        pop ecx
-        test al, al
-        jnz escorted
-        mov eax, g_healerSlot
-        jmp dword ptr [edx + eax]
-    escorted:
-        mov eax, 1
-        ret 0x0C
-    }
+    ObjectClickedFn object;
+    CellClickedFn cell;
+};
+
+static OrderFn g_order;
+static bool g_inOrder;
+static int g_orderAction;
+static ClickSlots g_unitSlots;
+static ClickSlots g_infantrySlots;
+
+static void __stdcall HealerOrder(void *target, DWORD cell, int groupAction)
+{
+    bool outerInOrder = g_inOrder;
+    int outerAction = g_orderAction;
+    g_inOrder = true;
+    g_orderAction = groupAction;
+    g_order(target, cell, groupAction);
+    g_inOrder = outerInOrder;
+    g_orderAction = outerAction;
 }
 
-static __declspec(naked) void HealerCellClickedAction()
+static bool TakeOrder(int *groupAction)
 {
-    __asm {
-        push ecx
-        mov eax, [esp + 0x44]
-        push eax
-        mov eax, [esp + 0x10]
-        push eax
-        push ecx
-        call HealerCellClick
-        add esp, 0x0C
-        pop ecx
-        test al, al
-        jnz escorted
-        mov eax, g_healerCellSlot
-        jmp dword ptr [ebp + eax]
-    escorted:
-        mov eax, 1
-        ret 0x10
-    }
+    if (!g_inOrder)
+        return false;
+    g_inOrder = false;
+    *groupAction = g_orderAction;
+    return true;
 }
 
-static bool CallSiteLooksRight(DWORD site, BYTE modrm, DWORD slot)
+template <ClickSlots *slots>
+static bool __fastcall ObjectClicked(void *foot, void *, int action, void *target, bool flag)
 {
-    BYTE want[6] = {0xFF, modrm};
-    *(DWORD *)(want + 2) = slot;
-    return BytesAt(site, want, sizeof(want));
+    int group;
+    if (!TakeOrder(&group))
+        return slots->object(foot, action, target, flag);
+    bool done = HealerObjectClick(foot, action, target, group) ||
+                slots->object(foot, action, target, flag);
+    g_inOrder = true;
+    return done;
+}
+
+template <ClickSlots *slots>
+static bool __fastcall CellClicked(void *foot, void *, int action, const short *cell,
+                                   const short *cell2, bool flag)
+{
+    int group;
+    if (!TakeOrder(&group))
+        return slots->cell(foot, action, cell, cell2, flag);
+    bool done = (group != ACT_NOMOVE && HealerCellClick(foot, cell, group)) ||
+                slots->cell(foot, action, cell, cell2, flag);
+    g_inOrder = true;
+    return done;
+}
+
+static void HookSlot(DWORD vtable, DWORD slot, void *original, const void *hook)
+{
+    *(DWORD *)original = *(const DWORD *)(vtable + slot);
+    WriteBytes(vtable + slot, (const BYTE *)&hook, sizeof(hook));
+}
+
+static void HookClickSlots(const HealerProfile *h, DWORD vtable, ClickSlots *slots,
+                           const void *object, const void *cell)
+{
+    HookSlot(vtable, h->clickSlot, &slots->object, object);
+    HookSlot(vtable, h->cellSlot, &slots->cell, cell);
 }
 
 void InstallHealerEscort()
@@ -474,22 +493,27 @@ void InstallHealerEscort()
     const HealerProfile *h = ForThisGame(kHealers);
     if (!h)
         return;
-    if (!CallSiteLooksRight(h->clickSite, 0x92, h->clickSlot) ||
-        !CallSiteLooksRight(h->cellSite, 0x95, h->cellSlot) ||
-        !CallSiteLooksRight(h->moveSite, 0x95, h->cellSlot) ||
+    BYTE entry[8] = {0x83, 0xEC, 0x10, 0xA0};
+    *(DWORD *)(entry + 4) = h->orderSkipFlag;
+    if (!BytesAt(h->orderEntry, entry, sizeof(entry)) ||
         !BytesAt(h->combatDamage, kCombatDamageSig, sizeof(kCombatDamageSig)))
     {
-        SpeedLog("  healer escort: sites %X/%X/%X unexpected, skipped", h->clickSite, h->cellSite,
-                 h->moveSite);
+        SpeedLog("  healer escort: order entry %X unexpected, skipped", h->orderEntry);
         return;
     }
+    if (!ReserveStubs())
+        return;
     g_healer = h;
-    g_healerSlot = h->clickSlot;
-    g_healerCellSlot = h->cellSlot;
-    WriteCall(h->clickSite, HealerClickedAction, 6);
-    WriteCall(h->cellSite, HealerCellClickedAction, 6);
-    WriteCall(h->moveSite, HealerCellClickedAction, 6);
-    SpeedLog("  healer escort ready at %X, %X and %X", h->clickSite, h->cellSite, h->moveSite);
+    g_order = (OrderFn)StubCursor();
+    Emit(entry, sizeof(entry));
+    EmitJmp(h->orderEntry + sizeof(entry));
+    WriteJmp(h->orderEntry, HealerOrder, sizeof(entry));
+    HookClickSlots(h, h->unitVtable, &g_unitSlots, ObjectClicked<&g_unitSlots>,
+                   CellClicked<&g_unitSlots>);
+    HookClickSlots(h, h->infantryVtable, &g_infantrySlots, ObjectClicked<&g_infantrySlots>,
+                   CellClicked<&g_infantrySlots>);
+    SpeedLog("  healer escort ready at %X with unit and infantry click slots %X and %X",
+             h->orderEntry, h->clickSlot, h->cellSlot);
 
     if (CallGoesTo(h->samePathRefSite, h->planningTokenOf) &&
         CallGoesTo(h->samePathCompareSite, h->pathsMatch))
