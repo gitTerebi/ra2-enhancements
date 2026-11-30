@@ -20,6 +20,7 @@ static void InstallAll()
     InstallPatch("load unlock", InstallLoadUnlock);
     InstallPatch("attack move", InstallAttackMove);
     InstallPatch("hotkey commands", InstallCommands);
+    InstallPatch("menu resolution", InstallMenuResolution);
 }
 
 EXPORT_FUNC(RA2Enhancements_Install)

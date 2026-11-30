@@ -14,6 +14,7 @@ void InstallMissionSaveName();
 void InstallLoadUnlock();
 void InstallCommands();
 void InstallAttackMove();
+void InstallMenuResolution();
 
 void StepSpeed(int dir);
 bool SinglePlayerMode();
