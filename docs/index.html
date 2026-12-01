@@ -165,6 +165,13 @@ p { max-width: 46em; }
 .after .big { color: var(--accent); }
 .compare p { font-size: 14px; color: var(--muted); margin: 0; }
 
+.shots { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-top: 8px; }
+.shots figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.shots img { display: block; width: 100%; height: auto; }
+.shots figcaption { padding: 10px 14px; font-size: 14px; color: var(--muted); }
+.shots .before { border-left: 3px solid var(--accent-2); }
+.shots .after { border-left: 3px solid var(--accent); }
+
 table { width: 100%; border-collapse: collapse; margin: 14px 0 6px; font-size: 15px; }
 caption { text-align: left; font-weight: 600; padding-bottom: 8px; color: var(--text); }
 th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -291,6 +298,24 @@ footer p { max-width: 46em; }
         <p><code>RA2Video.exe</code> writes the render resolution to the game inis and the window size, position and shader chain to <code>ddraw.ini</code>, for anyone running cnc-ddraw.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section id="water">
+  <div class="wrap">
+    <h2>Animated water</h2>
+    <p class="sub">Rivers and seas ripple, ships leave wakes, and the water fades softly into the shore. It works in Red Alert 2 and Yuri's Revenge. Tick <strong>Animated water</strong> in <code>RA2Video.exe</code> to turn it on, or set <code>waterfx=true</code> in <code>ddraw.ini</code>.</p>
+    <div class="shots">
+      <figure class="before">
+        <a href="img/water-off.jpg"><img src="img/water-off.jpg" width="1024" height="768" loading="lazy" alt="A river beside a Soviet base with animated water off. The water is a flat, even surface."></a>
+        <figcaption>Water off: the stock game</figcaption>
+      </figure>
+      <figure class="after">
+        <a href="img/water-on.jpg"><img src="img/water-on.jpg" width="1024" height="768" loading="lazy" alt="The same river from the same camera position with animated water on. The surface shows ripples and moving light."></a>
+        <figcaption>Water on: the same camera position</figcaption>
+      </figure>
+    </div>
+    <p class="note">These are still frames, and in the game the ripples move.</p>
   </div>
 </section>
 
