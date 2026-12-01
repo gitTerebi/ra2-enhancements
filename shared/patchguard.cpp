@@ -28,8 +28,6 @@ bool BytesAt(DWORD at, const BYTE *sig, size_t n)
     return !IsBadReadPtr((const void *)at, n) && memcmp((const void *)at, sig, n) == 0;
 }
 
-static const BYTE *OriginalBytes(DWORD at, size_t n);
-
 bool OtherModJumpAt(DWORD at, const BYTE *sig, size_t n)
 {
     const BYTE *orig = OriginalBytes(at, n);
@@ -128,7 +126,7 @@ static bool Poke(DWORD at, const BYTE *bytes, size_t n)
     return true;
 }
 
-static const BYTE *OriginalBytes(DWORD at, size_t n)
+const BYTE *OriginalBytes(DWORD at, size_t n)
 {
     static bool s_mapped;
     static const BYTE *s_view;

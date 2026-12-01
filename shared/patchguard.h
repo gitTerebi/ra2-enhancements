@@ -30,6 +30,7 @@ bool BesideExe(const char *name, char *out, size_t outSize);
 bool DdrawIniFlag(const char *key);
 
 bool BytesAt(DWORD at, const BYTE *sig, size_t n);
+const BYTE *OriginalBytes(DWORD at, size_t n);
 bool OtherModJumpAt(DWORD at, const BYTE *sig, size_t n);
 bool CallGoesTo(DWORD at, DWORD target);
 

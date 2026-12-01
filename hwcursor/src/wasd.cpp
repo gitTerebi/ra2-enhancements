@@ -6,6 +6,7 @@
 #include "unitcache.h"
 #include "framereuse.h"
 #include "layerfilter.h"
+#include "fastblit.h"
 #include "waterfx.h"
 #include "profiler.h"
 
@@ -339,6 +340,9 @@ static void InstallAll()
         SpeedLog("  mid-logic frames %s", g_midHooked ? "ready" : "off");
         bool filter = InstallPatch("tree and building filter", LayerFilter::Install);
         SpeedLog("  tree and building filter %s%s", filter ? "ready" : "off", LayerFilter::g_check ? ", checking only" : "");
+        int blits = FastBlit::Install();
+        SpeedLog("  fast blitters: %d of %d ready%s", blits, (int)_countof(FastBlit::g_entries),
+                 FastBlit::g_check ? ", checking only" : "");
     }
     WaterFx::Install(strcmp(g_game->name, "gamemd") == 0);
 }
