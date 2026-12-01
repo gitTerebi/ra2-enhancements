@@ -104,8 +104,9 @@ namespace WaterFx
 
     static Slope g_swell[kMap * kMap], g_chop[kMap * kMap];
     static BYTE g_cloud[kMap * kMap];
-    static BYTE g_spec[512];
     static short g_shadow[256];
+    static const int kLitBias = 7 * 2 * 120;
+    static short g_litF[2 * kLitBias + 1], g_litSpec[2 * kLitBias + 1];
     static Sample g_samples[kSamples];
     static int g_sampleHead;
     static Track g_tracks[kTracks];
@@ -503,10 +504,41 @@ namespace WaterFx
         return sides;
     }
 
-    static WORD ShadePixel(WORD c, int f, int lightSpec, int fo, unsigned foamHash, int w)
+    static void BuildLight()
+    {
+        for (int i = 0; i < 256; ++i)
+            g_shadow[i] = (short)(256 - (i > 120 ? (i - 120) * 80 / 135 : 0));
+        for (int lit = -kLitBias; lit <= kLitBias; ++lit)
+        {
+            g_litF[lit + kLitBias] = (short)(256 + lit / 24);
+            g_litSpec[lit + kLitBias] = lit > 0 ? (BYTE)(pow(min(lit >> 1, 511) / 511.0, 4.0) * 170.0) : 0;
+        }
+    }
+
+    static const BYTE kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    static __m128i g_ditherRB[4][4], g_ditherG[4][4];
+
+    static void BuildDither()
+    {
+        for (int r = 0; r < 4; ++r)
+            for (int p = 0; p < 4; ++p)
+            {
+                short rb[8], gg[8];
+                for (int i = 0; i < 8; ++i)
+                {
+                    rb[i] = (short)(kBayer[r][(p + i) & 3] >> 1);
+                    gg[i] = (short)(kBayer[r][(p + i) & 3] >> 2);
+                }
+                g_ditherRB[r][p] = _mm_loadu_si128((const __m128i *)rb);
+                g_ditherG[r][p] = _mm_loadu_si128((const __m128i *)gg);
+            }
+    }
+
+    static WORD ShadePixel(WORD c, int f, int lightSpec, int fo, unsigned foamHash, int w, int d)
     {
         int rr = ((c >> 11) & 31) << 3, g = ((c >> 5) & 63) << 2, bl = (c & 31) << 3;
         int r0c = rr, g0c = g, b0c = bl;
+        int lossRB = (w * 4 + 127) / 255, lossG = (w * 2 + 127) / 255;
         int light = min(g * 3, 128);
         int spec = lightSpec * light >> 7;
         rr = (rr * f >> 8) + (spec * 3 >> 2);
@@ -531,10 +563,13 @@ namespace WaterFx
             g = g0c + ((g - g0c) * w >> 8);
             bl = b0c + ((bl - b0c) * w >> 8);
         }
+        rr = max(min(rr + (d >> 1) - lossRB, 255), 0);
+        g = max(min(g + (d >> 2) - lossG, 255), 0);
+        bl = max(min(bl + (d >> 1) - lossRB, 255), 0);
         return (WORD)((rr >> 3) << 11 | (g >> 2) << 5 | (bl >> 3));
     }
 
-    static void ShadeGroup(WORD *px, const short *f, const short *lightSpec, const BYTE *fade)
+    static void ShadeGroup(WORD *px, const short *f, const short *lightSpec, const BYTE *fade, __m128i dRB, __m128i dG)
     {
         __m128i c = _mm_loadu_si128((const __m128i *)px);
         __m128i rr = _mm_slli_epi16(_mm_srli_epi16(c, 11), 3);
@@ -551,14 +586,22 @@ namespace WaterFx
         nr = _mm_min_epi16(nr, top);
         ng = _mm_min_epi16(ng, top);
         nb = _mm_min_epi16(nb, top);
+        __m128i lossRB = _mm_set1_epi16(4), lossG = _mm_set1_epi16(2);
         if (fade)
         {
-            __m128i w = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)fade), _mm_setzero_si128());
-            w = _mm_slli_epi16(_mm_add_epi16(w, _mm_srli_epi16(w, 7)), 1);
+            __m128i w8 = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)fade), _mm_setzero_si128());
+            __m128i w = _mm_slli_epi16(_mm_add_epi16(w8, _mm_srli_epi16(w8, 7)), 1);
             nr = _mm_add_epi16(rr, _mm_mulhi_epi16(_mm_slli_epi16(_mm_sub_epi16(nr, rr), 7), w));
             ng = _mm_add_epi16(g, _mm_mulhi_epi16(_mm_slli_epi16(_mm_sub_epi16(ng, g), 7), w));
             nb = _mm_add_epi16(bl, _mm_mulhi_epi16(_mm_slli_epi16(_mm_sub_epi16(nb, bl), 7), w));
+            __m128i half = _mm_set1_epi16(128), by255 = _mm_set1_epi16(257);
+            lossRB = _mm_mulhi_epu16(_mm_add_epi16(_mm_slli_epi16(w8, 2), half), by255);
+            lossG = _mm_mulhi_epu16(_mm_add_epi16(_mm_slli_epi16(w8, 1), half), by255);
         }
+        __m128i zero = _mm_setzero_si128();
+        nr = _mm_max_epi16(_mm_min_epi16(_mm_sub_epi16(_mm_add_epi16(nr, dRB), lossRB), top), zero);
+        ng = _mm_max_epi16(_mm_min_epi16(_mm_sub_epi16(_mm_add_epi16(ng, dG), lossG), top), zero);
+        nb = _mm_max_epi16(_mm_min_epi16(_mm_sub_epi16(_mm_add_epi16(nb, dRB), lossRB), top), zero);
         __m128i out = _mm_or_si128(_mm_or_si128(_mm_slli_epi16(_mm_srli_epi16(nr, 3), 11),
                                                 _mm_slli_epi16(_mm_srli_epi16(ng, 2), 5)),
                                    _mm_srli_epi16(nb, 3));
@@ -571,7 +614,7 @@ namespace WaterFx
         BuildCellFoam(p, x + g_ox, y + g_oy);
         int ox = g_ox, o0x = p.off[0][0], o1x = p.off[1][0], ocx = p.cloudX;
         unsigned glitterSlot = p.glitter, foamSlot = p.foam;
-        short fs[kTileW], ls[kTileW];
+        short fs[kTileW + 10], ls[kTileW + 10];
         for (int r = r0; r < r1; ++r)
         {
             int sy = y + r;
@@ -584,46 +627,52 @@ namespace WaterFx
             const Slope *sa = g_swell + ((wy + p.off[0][1]) & kMask) * kMap;
             const Slope *sb = g_chop + ((v + p.off[1][1]) & kMask) * kMap;
             const BYTE *cl = g_cloud + (((wy >> 1) + p.cloudY) & kMask) * kMap;
-            for (int sx = x0; sx < x1;)
+            int p0 = (x0 + ox) >> 1, p1 = (x1 - 1 + ox) >> 1;
+            for (int pair = p0; pair <= p1; ++pair)
             {
-                int pair = (sx + ox) >> 1, pu = pair * 2;
+                int pu = pair * 2;
                 const Slope &a = sa[(pair + o0x) & kMask], &b = sb[(pu + o1x) & kMask];
                 int lit = -3 * (a.x + b.x) - 4 * (a.y + b.y);
                 int shadow = g_shadow[cl[((pair >> 1) + ocx) & kMask]];
-                int spec = lit > 0 ? g_spec[min(lit >> 1, 511)] : 0;
+                int spec = g_litSpec[lit + kLitBias];
                 if (lit > 300 && (Hash(pu, v, glitterSlot) & 4095) < (unsigned)((lit - 300) >> 3))
                     spec += 150;
-                short f = (short)((256 + lit / 24) * shadow >> 8), lightSpec = (short)(spec * shadow >> 8);
-                for (int end = min(pu + 2 - ox, x1); sx < end; ++sx)
-                {
-                    fs[sx - x] = f;
-                    ls[sx - x] = lightSpec;
-                }
+                int i = (pair - p0) * 2;
+                fs[i] = fs[i + 1] = (short)(g_litF[lit + kLitBias] * shadow >> 8);
+                ls[i] = ls[i + 1] = (short)(spec * shadow >> 8);
             }
+            int fx = ox - p0 * 2;
             WORD *row = (WORD *)(bits + sy * pitch);
             const int *foam = g_cellFoam ? g_foam + r * kTileW : NULL;
             const BYTE *rowFade = fade ? fade + r * kTileW : NULL;
-            int sx = x0;
-            for (; sx + 8 <= x1; sx += 8)
+            const BYTE *bayer = kBayer[wy & 3];
+            for (int sx = x0; sx < x1; sx += 8)
             {
-                int c = sx - x;
+                int c = sx - x, n = min(8, x1 - sx), phase = (sx + ox) & 3;
                 bool foamy = false;
-                for (int i = 0; foam && i < 8; ++i)
+                for (int i = 0; foam && i < n; ++i)
                     foamy |= foam[c + i] != 0;
-                if (!foamy)
+                if (foamy)
                 {
-                    ShadeGroup(row + sx, fs + c, ls + c, rowFade ? rowFade + c : NULL);
+                    for (int i = 0; i < n; ++i)
+                        row[sx + i] = ShadePixel(row[sx + i], fs[sx + i + fx], ls[sx + i + fx], foam[c + i],
+                                                 foam[c + i] ? Hash((sx + i + ox) >> 1, wy, foamSlot) : 0,
+                                                 rowFade ? rowFade[c + i] : 255, bayer[(phase + i) & 3]);
                     continue;
                 }
-                for (int i = 0; i < 8; ++i)
-                    row[sx + i] = ShadePixel(row[sx + i], fs[c + i], ls[c + i], foam[c + i],
-                                             Hash((sx + i + ox) >> 1, wy, foamSlot), rowFade ? rowFade[c + i] : 255);
-            }
-            for (; sx < x1; ++sx)
-            {
-                int c = sx - x, fo = foam ? foam[c] : 0;
-                row[sx] = ShadePixel(row[sx], fs[c], ls[c], fo, fo ? Hash((sx + ox) >> 1, wy, foamSlot) : 0,
-                                     rowFade ? rowFade[c] : 255);
+                __m128i dRB = g_ditherRB[wy & 3][phase], dG = g_ditherG[wy & 3][phase];
+                if (n == 8)
+                {
+                    ShadeGroup(row + sx, fs + sx + fx, ls + sx + fx, rowFade ? rowFade + c : NULL, dRB, dG);
+                    continue;
+                }
+                WORD px[8] = {};
+                BYTE fd[8] = {};
+                memcpy(px, row + sx, n * sizeof(WORD));
+                if (rowFade)
+                    memcpy(fd, rowFade + c, n);
+                ShadeGroup(px, fs + sx + fx, ls + sx + fx, rowFade ? fd : NULL, dRB, dG);
+                memcpy(row + sx, px, n * sizeof(WORD));
             }
         }
     }
@@ -782,13 +831,8 @@ namespace WaterFx
         BuildSlopes(g_chop, 7, 3, 9, 14);
         BuildClouds(311);
         BuildFades();
-        for (int i = 0; i < 512; ++i)
-        {
-            double x = i / 511.0;
-            g_spec[i] = (BYTE)(pow(x, 4.0) * 170.0);
-        }
-        for (int i = 0; i < 256; ++i)
-            g_shadow[i] = (short)(256 - (i > 120 ? (i - 120) * 80 / 135 : 0));
+        BuildDither();
+        BuildLight();
         for (DWORD at : g_p->cellDrawCalls)
             WriteCall(at, CellDraw);
         WriteCall(g_p->tilePassCall, TilePass);
