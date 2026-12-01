@@ -91,16 +91,21 @@ static bool g_prevDown[2];
 typedef void *(__thiscall *AddMessageFn)(void *list, const wchar_t *name, int id, const wchar_t *text, int color,
                                          int printType, int frames, bool flag);
 
-static void ShowStep()
+void ShowGameMessage(const wchar_t *text)
 {
     if (!g_speed)
         return;
     // Same arguments as the stock calls at gamemd 0x430D2C and game 0x42E4FC.
     const BYTE *player = *(const BYTE **)g_speed->playerPtr;
     int color = player ? *(const int *)(player + g_speed->playerColor) : 0;
+    ((AddMessageFn)g_speed->addMessage)((void *)g_speed->messageList, NULL, 0, text, color, 0x4046, 225, false);
+}
+
+static void ShowStep()
+{
     wchar_t text[48];
     wsprintfW(text, L"Game speed %S", kSteps[g_step].label);
-    ((AddMessageFn)g_speed->addMessage)((void *)g_speed->messageList, NULL, 0, text, color, 0x4046, 225, false);
+    ShowGameMessage(text);
 }
 
 static bool GameFocused()

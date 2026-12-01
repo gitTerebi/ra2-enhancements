@@ -15,8 +15,10 @@ void InstallLoadUnlock();
 void InstallCommands();
 void InstallAttackMove();
 void InstallMenuResolution();
+void InstallDifficultyMessage();
 
 void StepSpeed(int dir);
+void ShowGameMessage(const wchar_t *text);
 bool SinglePlayerMode();
 
 bool CommandsReady();

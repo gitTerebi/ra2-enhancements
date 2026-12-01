@@ -21,6 +21,7 @@ static void InstallAll()
     InstallPatch("attack move", InstallAttackMove);
     InstallPatch("hotkey commands", InstallCommands);
     InstallPatch("menu resolution", InstallMenuResolution);
+    InstallPatch("difficulty message", InstallDifficultyMessage);
 }
 
 EXPORT_FUNC(RA2Enhancements_Install)

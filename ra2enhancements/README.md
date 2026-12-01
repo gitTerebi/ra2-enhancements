@@ -98,6 +98,11 @@ Revenge** and **Mental Omega**. One small DLL, no launcher, no patched game exe.
   `]` and F, and unbinds whatever stock command held those keys (Taunt 1 and Taunt 5 by
   default). Rebind Attack Move in the Keyboard menu, under the same category as Guard. Mental
   Omega reads the same `KeyboardMD.ini` as Yuri's Revenge.
+- **Difficulty message.** In a Yuri's Revenge campaign mission, the game prints "Difficulty:
+  Easy", "Normal" or "Hard" on the first frame after a mission starts, restarts or loads from
+  a save. A restart (Esc, Abort Mission, Restart) reloads the map at the difficulty set in the
+  main menu's Game Options, not the one the save was made on, so the message confirms which
+  one the mission now runs at.
 
 Pairs with [`hwcursor`](../hwcursor) in this repo, which adds a hardware mouse cursor and
 WASD map scrolling, and ships the `dsound.dll` loader this DLL needs.
@@ -179,7 +184,8 @@ three levels above this folder.
 | `src/gameprofile.cpp` | game detection and which ini each game reads |
 | `src/patch.cpp` | the stub page, and `ForThisGame` in `patch.h`, which picks a table's row for the running exe |
 | `../shared/patchguard.cpp` | the log, byte checks, the write guard, and call and jump writes, shared with `hwcursor` |
-| `src/gamespeed.cpp` | speed steps, the frame pacer hook, and the window title |
+| `src/gamespeed.cpp` | speed steps, the frame pacer hook, and `ShowGameMessage` for in-game text |
+| `src/difficulty.cpp` | the difficulty message after a mission start, restart or load |
 | `src/commands.cpp` | the hotkey commands in the Keyboard menu and their default keys |
 | `src/quicksave.cpp` | F5 and F9, the main menu quick load, and the pre-save particle cleanup |
 | `src/missionsavename.cpp` | the Mental Omega mission name in mission start save titles |
