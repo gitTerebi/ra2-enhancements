@@ -18,7 +18,7 @@ game folder three levels up.
 | Target | Keys |
 | --- | --- |
 | game INIs | `[Video] ScreenWidth`, `ScreenHeight` |
-| ddraw.ini | `inject_resolution`, `width`, `height`, `windowed`, `border`, `fullscreen`, `posX`, `posY`, `center_window`, `shader`, `maxfps` (always -1), `scrollfps` (the FPS cap) |
+| ddraw.ini | `inject_resolution`, `width`, `height`, `windowed`, `border`, `fullscreen`, `posX`, `posY`, `center_window`, `shader`, `maxfps` (always -1), `scrollfps` (the FPS cap), `waterfx` (animated water) |
 
 `ra2video_mode` in `ddraw.ini` remembers the chosen output entry.
 

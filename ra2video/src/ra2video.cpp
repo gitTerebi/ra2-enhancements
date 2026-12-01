@@ -40,7 +40,7 @@ static char g_ini[MAX_PATH];
 static char g_resIni[MAX_PATH];
 static char g_dir[MAX_PATH];
 static const char *kGameInis[] = {"RA2MD.ini", "RA2.ini", "RA2MO.ini"};
-static HWND g_render, g_output, g_status, g_fpsCap;
+static HWND g_render, g_output, g_status, g_fpsCap, g_water;
 static HWND g_pass[3];
 
 #define MAX_CAPS 8
@@ -663,12 +663,14 @@ static void Apply()
     char capLabel[64] = {};
     SendMessageA(g_fpsCap, CB_GETLBTEXT, capSel, (LPARAM)capLabel);
     WriteBoth("maxfps", "-1");
+    BOOL water = SendMessageA(g_water, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    WritePrivateProfileStringA("ddraw", "waterfx", water ? "true" : "false", g_ini);
     WritePrivateProfileStringA(NULL, NULL, NULL, g_ini);
     WritePrivateProfileStringA(NULL, NULL, NULL, g_resIni);
 
     char msg[400];
-    _snprintf(msg, sizeof(msg), "%dx%d written to %s, fps cap %s. Restart the game.",
-              rw, rh, written[0] ? written : "NO game ini - none found", capLabel);
+    _snprintf(msg, sizeof(msg), "%dx%d written to %s, fps cap %s, water %s. Restart the game.",
+              rw, rh, written[0] ? written : "NO game ini - none found", capLabel, water ? "on" : "off");
     SetWindowTextA(g_status, msg);
 }
 
@@ -703,6 +705,11 @@ static void LoadCurrent()
     int h = GetPrivateProfileIntA("ddraw", "height", 0, g_ini);
 
     SendMessageA(g_fpsCap, CB_SETCURSEL, CapIndex(GetPrivateProfileIntA("ddraw", "scrollfps", 0, g_ini)), 0);
+
+    char water[16] = {};
+    GetPrivateProfileStringA("ddraw", "waterfx", "", water, sizeof(water), g_ini);
+    BOOL waterOn = _stricmp(water, "true") == 0 || strcmp(water, "1") == 0;
+    SendMessageA(g_water, BM_SETCHECK, waterOn ? BST_CHECKED : BST_UNCHECKED, 0);
 
     BuildSizeList(sw > 0 ? sw : 4, sh > 0 ? sh : 3);
 
@@ -785,17 +792,21 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                                  S(194), S(248), S(200), S(300), h, (HMENU)108, NULL, NULL);
         BuildCapList();
 
+        g_water = CreateWindowA("BUTTON", "Animated water (ripples, ship wakes, soft shores)",
+                                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                                S(14), S(282), S(380), S(22), h, (HMENU)109, NULL, NULL);
+
         HWND apply = CreateWindowA("BUTTON", "Apply",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                                   S(234), S(286), S(76), S(26), h, (HMENU)103, NULL, NULL);
+                                   S(234), S(320), S(76), S(26), h, (HMENU)103, NULL, NULL);
         HWND close = CreateWindowA("BUTTON", "Close",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                   S(318), S(286), S(76), S(26), h, (HMENU)104, NULL, NULL);
+                                   S(318), S(320), S(76), S(26), h, (HMENU)104, NULL, NULL);
         g_status = CreateWindowA("STATIC", "", WS_CHILD | WS_VISIBLE,
-                                 S(14), S(322), S(380), S(34), h, NULL, NULL, NULL);
+                                 S(14), S(356), S(380), S(34), h, NULL, NULL, NULL);
 
         HWND kids[] = {l1, g_render, l2, g_output, l3, g_pass[0], g_pass[1], g_pass[2],
-                       l4, g_fpsCap, apply, close, g_status};
+                       l4, g_fpsCap, g_water, apply, close, g_status};
         for (int i = 0; i < _countof(kids); ++i)
             SendMessageA(kids[i], WM_SETFONT, (WPARAM)g_font, TRUE);
 
@@ -864,7 +875,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show)
                            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                            CW_USEDEFAULT, CW_USEDEFAULT, 424, 254, NULL, NULL, inst, NULL);
 
-    RECT want = {0, 0, S(410), S(366)};
+    RECT want = {0, 0, S(410), S(400)};
     AdjustWindowRect(&want, (DWORD)GetWindowLongA(h, GWL_STYLE), FALSE);
     int cw = want.right - want.left;
     int ch = want.bottom - want.top;
