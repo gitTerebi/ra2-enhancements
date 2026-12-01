@@ -276,7 +276,7 @@ namespace PresentClock
 
     inline LONGLONG TickAt(LONGLONG deadline)
     {
-        return Target(deadline - g_period / 2);
+        return Target(deadline - g_period / 2) - g_period / 2;
     }
 
     inline LONGLONG RenderDue(LONGLONG now, LONGLONG cost)

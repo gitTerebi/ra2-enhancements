@@ -17,6 +17,7 @@ static bool g_rendering;
 static volatile DWORD g_frameStart;
 static LONGLONG g_tickStart;
 static LONGLONG g_tickDrawFrom;
+static LONGLONG g_tickAfter;
 static LONGLONG g_lastTickCost;
 static bool g_tickMoved;
 static FILE *g_camTrace;
@@ -223,9 +224,10 @@ extern "C" __declspec(noinline) void __cdecl ScrollTickC(void *map, DWORD caller
             FrameReuse::g_hoverObject = NULL;
         double drag[2];
         RightScroll::Wanted(g_game->mapInstance, drag);
-        SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked,
-                           tick ? PresentClock::ShownTarget(start, PresentClock::g_tickCost, g_tickDrawFrom, false)
-                                : PresentClock::CameraTarget(start), drag, false);
+        LONGLONG target = tick ? PresentClock::ShownTarget(start, PresentClock::g_tickCost, g_tickDrawFrom, true)
+                               : PresentClock::CameraTarget(start);
+        g_tickAfter = target - PresentClock::g_divisor * PresentClock::g_period;
+        SmoothScroll::Tick(g_game->tacticalInstance, g_game->setTacticalPos, g_game->inputLocked, target, drag, false);
         g_tickStart = tick ? start : 0;
         g_tickMoved = SmoothScroll::g_moved;
         CamTrace(1, start, SmoothScroll::g_moved);
@@ -238,8 +240,13 @@ static const DWORD kRender = 0x004F4480;
 static void __fastcall TickRender(void *map, void *)
 {
     typedef void (__thiscall *Method)(void *);
-    LONGLONG waited = PresentClock::WaitToDraw(g_tickStart && g_tickMoved && g_tickDrawFrom
-                                                   ? g_tickDrawFrom + PresentClock::Now() - g_tickStart : 0);
+    LONGLONG until = 0;
+    if (g_tickStart && g_tickMoved)
+    {
+        LONGLONG planned = g_tickDrawFrom ? g_tickDrawFrom + PresentClock::Now() - g_tickStart : 0;
+        until = planned > g_tickAfter ? planned : g_tickAfter;
+    }
+    LONGLONG waited = PresentClock::WaitToDraw(until);
     FrameReuse::g_scrollFrame = FrameReuse::g_installed && FrameReuse::g_hoverHooked && FrameReuse::g_scrollInput;
     g_frameStart = (DWORD)PresentClock::Now();
     BYTE *hover = FrameReuse::ShowHover();

@@ -92,8 +92,13 @@ namespace SmoothScroll
 
         double speed = ScrollSpeed::PixelsPerSecond();
         double axis = dx && dy ? speed * 0.70710678 : speed;
-        double wanted[2] = {dx * axis + drag[0], dy * axis + drag[1]};
         double refresh = PresentClock::g_period * PresentClock::g_divisor / g_freq;
+        if (refresh > 0.0)
+        {
+            double perRefresh = floor(axis * refresh + 0.5);
+            axis = (perRefresh < 1.0 ? 1.0 : perRefresh) / refresh;
+        }
+        double wanted[2] = {dx * axis + drag[0], dy * axis + drag[1]};
         ScrollSpeed::EaseOut(g_velocity, wanted, g_deceleration, g_dt, refresh > 0.0 ? 1.0 / refresh : 0.0);
         if (!Coasting())
         {
@@ -105,8 +110,8 @@ namespace SmoothScroll
         g_ax += g_velocity[0] * g_dt;
         g_ay += g_velocity[1] * g_dt;
 
-        int mx = (int)g_ax;
-        int my = (int)g_ay;
+        int mx = (int)floor(g_ax + 0.5);
+        int my = (int)floor(g_ay + 0.5);
         if (!mx && !my)
             return;
 
