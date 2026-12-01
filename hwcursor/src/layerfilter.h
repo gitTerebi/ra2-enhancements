@@ -32,7 +32,7 @@ namespace LayerFilter
     static Filtered g_terrain = {0x24};
     static Filtered g_buildings = {6};
     static bool g_check;
-    static long g_passes, g_rebuilt, g_mismatched, g_changed;
+    static long g_passes, g_rebuilt, g_mismatched;
 
     inline int WhatAmI(void *o)
     {
@@ -92,9 +92,9 @@ namespace LayerFilter
     {
         void **items = *(void ***)kItems;
         int n = *(int *)kCount;
-        if (++g_passes % 2000 == 0)
-            SpeedLog("  tree and building filter: %ld passes, %ld rebuilt, %ld mismatched, %ld changed during draw%s",
-                     g_passes, g_rebuilt, g_mismatched, g_changed, g_check ? ", checking only" : "");
+        if (g_check && ++g_passes % 2000 == 0)
+            SpeedLog("  tree and building filter check: %ld passes, %ld rebuilt, %ld mismatched", g_passes, g_rebuilt,
+                     g_mismatched);
         bool ready = Current(f, items, n) || Rebuild(f, items, n);
         if (!ready || g_check)
         {
@@ -106,8 +106,6 @@ namespace LayerFilter
         *(void ***)kItems = f.objects;
         *(int *)kCount = f.count;
         ((PassFn)pass)(tactical, a, b, c);
-        if (*(void ***)kItems != f.objects || *(int *)kCount != f.count)
-            ++g_changed;
         *(void ***)kItems = items;
         *(int *)kCount = n;
     }

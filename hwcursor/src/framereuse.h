@@ -53,7 +53,6 @@ namespace FrameReuse
     static long g_declined[8];
     static long g_tipDraws, g_tipDrawsAtSnapshot;
     static bool g_prevHasTip;
-    static bool g_loggedGeometry;
 
     inline bool Fresh()
     {
@@ -98,8 +97,8 @@ namespace FrameReuse
         BYTE *surface = *(BYTE **)kTempSurface;
         if (!g_scrollFrame || !tac || !surface)
             return;
-        if (++g_scrollFrames % 1000 == 0)
-            SpeedLog("  frame reuse: %ld scroll frames, %ld reused, %ld differed; declined: no previous %ld, "
+        if (g_check && ++g_scrollFrames % 1000 == 0)
+            SpeedLog("  frame reuse check: %ld scroll frames, %ld reused, %ld differed; declined: no previous %ld, "
                      "new frame %ld, surface size %ld, view %ld, mouse %ld, far %ld, tooltip %ld, hover %ld",
                      g_scrollFrames, g_checked, g_differed, g_declined[0], g_declined[1], g_declined[2],
                      g_declined[3], g_declined[4], g_declined[5], g_declined[6], g_declined[7]);
@@ -142,12 +141,6 @@ namespace FrameReuse
             return;
         void **vt = *(void ***)surface;
         int x0 = view[0], y0 = view[1], w = view[2], h = view[3];
-        if (!g_loggedGeometry)
-        {
-            g_loggedGeometry = true;
-            SpeedLog("  frame reuse: view %d,%d %dx%d, surface %dx%d, %d bytes per pixel", x0, y0, w, h,
-                     *(int *)(surface + 4), *(int *)(surface + 8), ((IntFn)vt[0x70 / 4])(surface));
-        }
         if (((IntFn)vt[0x70 / 4])(surface) != 2 || x0 < 0 || y0 < 0 || w <= 0 || h <= 0 ||
             x0 + w > *(int *)(surface + 4) || y0 + h > *(int *)(surface + 8))
             return;

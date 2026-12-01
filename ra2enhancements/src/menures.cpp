@@ -51,7 +51,6 @@ static void __cdecl LoadedGameMode()
     int width = *(const int *)p->gameWidth, height = *(const int *)p->gameHeight;
     if (*(const int *)p->modeWidth == width && *(const int *)p->modeHeight == height)
         return;
-    SpeedLog("  menu resolution: loaded game switches to %dx%d", width, height);
     ((SetVideoModeFn)p->setVideoMode)(width, height);
 }
 

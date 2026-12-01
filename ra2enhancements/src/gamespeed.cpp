@@ -122,7 +122,6 @@ void StepSpeed(int dir)
     {
         g_step = next;
         SaveStep();
-        SpeedLog("  step -> %s", kSteps[g_step].label);
     }
     ShowStep();
 }
@@ -346,14 +345,7 @@ static void NetworkScrollWait()
 
 static void __cdecl AlternateDelay()
 {
-    DWORD mode = *(const DWORD *)g_speed->gameMode;
     bool paced = SinglePlayerMode();
-    static DWORD s_loggedMode = (DWORD)-1;
-    if (mode != s_loggedMode)
-    {
-        s_loggedMode = mode;
-        SpeedLog("  game mode %d, %s", mode, paced ? "speed keys and scroll draws" : "scroll draws only");
-    }
     if (!paced)
     {
         g_nextFrame = 0;

@@ -64,24 +64,9 @@ struct GameVector
     int count;
 };
 
-struct SwapPair
+static void __cdecl ClearSwapMiss()
 {
-    DWORD oldPtr;
-    DWORD newPtr;
-};
-
-static void __cdecl ClearSwapMiss(DWORD field, const BYTE *swizzard)
-{
-    if (++g_clearedPointers > 20)
-        return;
-    const SwapPair *pairs = *(const SwapPair **)(swizzard + 0x20);
-    int count = *(const int *)(swizzard + 0x2C);
-    DWORD owner = 0;
-    for (int i = 0; i < count; ++i)
-        if (pairs[i].newPtr <= field && pairs[i].newPtr > owner)
-            owner = pairs[i].newPtr;
-    DWORD vtable = owner && !IsBadReadPtr((void *)owner, 4) ? *(DWORD *)owner : 0;
-    SpeedLog("  quick load: cleared field +%X of object vtable %08X", field - owner, vtable);
+    ++g_clearedPointers;
 }
 
 static const BYTE kConfirmJumpSig[4] = {0x74, 0x6A, 0x6A, 0x00};
@@ -257,7 +242,8 @@ static bool LoadQuickSave(int slot)
     ForgetEscorts();
     if (g_clearedPointers)
         SpeedLog("  quick load: cleared %d pointers to objects missing from the save", g_clearedPointers);
-    SpeedLog("  quick load %s %s", g_save->quickFiles[slot], ok ? "done" : "failed");
+    if (!ok)
+        SpeedLog("  quick load %s failed", g_save->quickFiles[slot]);
     return ok;
 }
 
@@ -271,16 +257,14 @@ static void __cdecl RunPendingSaves()
     {
         int slot = NewestQuickSave() == 0 ? 1 : 0;
         bool ok = ((SaveWrapFn)g_save->saveWrap)(g_save->quickFiles[slot], kQuickSaveNames[slot]);
-        SpeedLog("  quick save %s %s", g_save->quickFiles[slot], ok ? "written" : "failed");
+        if (!ok)
+            SpeedLog("  quick save %s failed", g_save->quickFiles[slot]);
     }
     if (!load)
         return;
     int slot = NewestQuickSave();
     if (slot < 0)
-    {
-        SpeedLog("  quick load: no quick save yet");
         return;
-    }
     typedef void (__thiscall *SessionResumeFn)(void *session);
     LoadQuickSave(slot);
     ((SessionResumeFn)g_save->sessionResume)((void *)g_save->session);
@@ -299,10 +283,7 @@ static bool __cdecl MenuKeyPressed(int key)
     if (bound <= 0 || (key & 0x7FF) != (bound & 0x7FF))
         return false;
     if (NewestQuickSave() < 0)
-    {
-        SpeedLog("  menu quick load: no quick save yet");
         return false;
-    }
     g_menuQuickLoad = true;
     return true;
 }
@@ -345,10 +326,7 @@ static void InstallSaveHook()
     g_swapMissStub = StubCursor();
     EmitByte(0x60);
     EmitByte(0x9C);
-    EmitByte(0x56);
-    EmitByte(0xFF); EmitByte(0x77); EmitByte(0x04);
     EmitCallAbs(ClearSwapMiss);
-    EmitByte(0x83); EmitByte(0xC4); EmitByte(0x08);
     EmitByte(0x9D);
     EmitByte(0x61);
     EmitByte(0x8B); EmitByte(0x57); EmitByte(0x04);

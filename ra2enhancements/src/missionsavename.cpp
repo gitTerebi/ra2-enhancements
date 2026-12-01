@@ -72,7 +72,6 @@ static int __cdecl FormatMissionTitle(wchar_t *buffer, const wchar_t *format, co
         if (!ClientMissionName(map, found, _countof(found)))
             MapStem(map, found, _countof(found));
         name = found;
-        SpeedLog("  mission start save: the scenario has no name, so the title uses \"%ls\"", name);
     }
     return _snwprintf_s(buffer, kTitleChars, _TRUNCATE, format, name);
 }

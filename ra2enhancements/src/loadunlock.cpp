@@ -25,10 +25,7 @@ static bool __fastcall LoadGameUnlocked(const char *file, int edx)
     bool ok = ((LoadGameFn)g_unlock->loadGame)(file, edx);
     BYTE *scenario = *(BYTE **)g_unlock->scenario;
     if (ok && scenario && scenario[g_unlock->inputLocked] && *(const int *)(scenario + g_unlock->triggerLocks) == 0)
-    {
         scenario[g_unlock->inputLocked] = 0;
-        SpeedLog("  load unlock: the save had input locked with no trigger holding it, unlocked");
-    }
     return ok;
 }
 

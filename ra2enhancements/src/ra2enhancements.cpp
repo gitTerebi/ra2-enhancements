@@ -14,7 +14,6 @@ static void InstallAll()
     InstallPatch("healer escort", InstallHealerEscort);
     InstallPatch("healer targets", InstallHealerTargets);
     InstallPatch("ranged guard", InstallRangedGuard);
-    InstallRangedGuardDiag();
     InstallPatch("quick save", InstallQuickSave);
     InstallPatch("mission start save name", InstallMissionSaveName);
     InstallPatch("load unlock", InstallLoadUnlock);

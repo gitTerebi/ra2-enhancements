@@ -25,9 +25,9 @@ static const BYTE kAfterLoad[] = {0x8B, 0x0D, 0x40, 0x76, 0x88, 0x00};
 static const wchar_t *const kNames[] = {L"Easy", L"Normal", L"Hard"};
 
 static const DifficultyProfile *g_diff;
-static const char *g_pendingWhen;
+static bool g_pending;
 
-static void ShowDifficulty(const char *when)
+static void ShowDifficulty()
 {
     const BYTE *scenario = *(const BYTE **)g_diff->scenario;
     if (!scenario || *(const int *)g_diff->gameMode != 0)
@@ -39,7 +39,6 @@ static void ShowDifficulty(const char *when)
     else
         wsprintfW(text, L"Difficulty: %d", d);
     ShowGameMessage(text);
-    SpeedLog("  difficulty %d shown after %s", d, when);
 }
 
 typedef bool(__fastcall *ReadScenarioFn)(const char *file, int edx);
@@ -48,24 +47,24 @@ static bool __fastcall ReadScenarioShown(const char *file, int edx)
 {
     bool ok = ((ReadScenarioFn)g_diff->readScenario)(file, edx);
     if (ok)
-        g_pendingWhen = "mission start";
+        g_pending = true;
     return ok;
 }
 
 static void __cdecl LoadedShown(int ok)
 {
     if (ok)
-        g_pendingWhen = "load";
+        g_pending = true;
 }
 
 typedef void(__fastcall *ManageMessagesFn)(void *list);
 
 static void __fastcall ManageMessagesShown(void *list)
 {
-    if (g_pendingWhen)
+    if (g_pending)
     {
-        ShowDifficulty(g_pendingWhen);
-        g_pendingWhen = NULL;
+        g_pending = false;
+        ShowDifficulty();
     }
     ((ManageMessagesFn)g_diff->manageMessages)(list);
 }

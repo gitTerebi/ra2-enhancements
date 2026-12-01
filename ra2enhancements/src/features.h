@@ -8,7 +8,6 @@ void InstallSelectVoice();
 void InstallHealerEscort();
 void InstallHealerTargets();
 void InstallRangedGuard();
-void InstallRangedGuardDiag();
 void InstallQuickSave();
 void InstallMissionSaveName();
 void InstallLoadUnlock();

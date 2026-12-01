@@ -40,7 +40,6 @@ namespace WaterFx
     static const int kScrollPad = 64;
     static const int kMap = 256, kMask = kMap - 1;
     static const int kWaves = 14;
-    static const DWORD kReportGap = 5000;
     static const int kLevelLeptons = 104;
     static const int kSamples = 2048;
     static const int kTracks = 128;
@@ -136,18 +135,8 @@ namespace WaterFx
     static int g_foam[kTileW * kTileH];
     static bool g_cellFoam;
     static double g_now;
-    static long g_wakeShips, g_wakeStamps;
     static int g_ox, g_oy;
-    static LARGE_INTEGER g_freq, g_passStart;
-    static double g_passMs, g_passMaxMs, g_fxMs;
-    static long g_frames, g_waterCells;
-    static long g_rectArea, g_refreshes;
-    static DWORD g_lastReport;
-
-    static double Ms(LARGE_INTEGER a, LARGE_INTEGER b)
-    {
-        return (b.QuadPart - a.QuadPart) * 1000.0 / g_freq.QuadPart;
-    }
+    static LARGE_INTEGER g_freq;
 
     static void WorldOrigin(int &ox, int &oy)
     {
@@ -287,7 +276,6 @@ namespace WaterFx
         BYTE **items = *(BYTE ***)g_p->technoItems;
         int count = *(int *)g_p->technoCount;
         BYTE *tac = (BYTE *)tactical;
-        g_wakeShips = 0;
         for (int i = 0; items && i < count; ++i)
         {
             BYTE *o = items[i];
@@ -306,7 +294,6 @@ namespace WaterFx
             Track *t = TrackFor(o);
             if (!t)
                 continue;
-            ++g_wakeShips;
             if (!t->obj)
             {
                 t->obj = o;
@@ -379,7 +366,6 @@ namespace WaterFx
             if (a < 0.8f)
                 AddStamp(p, s.x, s.y, 5 + a * 4, (int)(200 * (1 - a / 0.8f)));
         }
-        g_wakeStamps += p.stampCount;
     }
 
     static void BuildCellFoam(const Phase &p, int wx, int wy)
@@ -711,13 +697,8 @@ namespace WaterFx
         {
             ((CellDrawFn)g_p->cellDraw)(cell, pos, clip, skip);
             RecordWaterCell(cell);
-            LARGE_INTEGER a, b;
-            QueryPerformanceCounter(&a);
             int sides = LandSides(cell);
             Animate(bits, pitch, sw, sh, x, y, clip, sides ? g_fade[sides] : NULL);
-            QueryPerformanceCounter(&b);
-            g_fxMs += Ms(a, b);
-            ++g_waterCells;
         }
         ((UnlockFn)vt[0x60 / 4])(surface);
     }
@@ -726,7 +707,6 @@ namespace WaterFx
     {
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
-        g_passStart = now;
         double t = now.QuadPart / (double)g_freq.QuadPart;
         g_now = t;
         WorldOrigin(g_ox, g_oy);
@@ -747,7 +727,6 @@ namespace WaterFx
                     memset(g_cellTables[g_cellWrite], 0, sizeof(g_cellTables[0]));
                 }
                 SetPhase(g_phase[g_band], t);
-                ++g_refreshes;
             }
         }
         g_inPass = true;
@@ -758,16 +737,6 @@ namespace WaterFx
     static void __stdcall AfterPasses()
     {
         void *surface = *(void **)g_p->tempSurface;
-        LARGE_INTEGER now;
-        QueryPerformanceCounter(&now);
-        if (g_passStart.QuadPart)
-        {
-            double ms = Ms(g_passStart, now);
-            g_passMs += ms;
-            g_passMaxMs = max(g_passMaxMs, ms);
-            ++g_frames;
-            g_passStart.QuadPart = 0;
-        }
         ((UnlockFn)(*(void ***)surface)[0x60 / 4])(surface);
         void *tactical = *(void **)g_p->tactical;
         if (g_band >= 0 && tactical && (g_seen.any || g_seenBefore.any))
@@ -783,23 +752,7 @@ namespace WaterFx
             int x1 = min(b.x1 - ox + kScrollPad, view[0] + view[2]);
             int y1 = min(b.y1 - oy + kScrollPad, view[1] + (g_band + 1) * view[3] / kBands);
             if (x1 > x0 && y1 > y0)
-            {
                 ((RegisterDirtyFn)g_p->registerDirty)(tactical, x0, y0 - view[1], x1 - x0, y1 - y0, 0);
-                g_rectArea += (long)(x1 - x0) * (y1 - y0) / 1000;
-            }
-        }
-        DWORD tick = GetTickCount();
-        if (g_frames && tick - g_lastReport >= kReportGap)
-        {
-            SpeedLog("  water fx: %ld frames, passes %ld us average and %ld us worst, effect %ld us per frame "
-                     "on %ld water cells per frame, redraw area %ld thousand pixels per frame, "
-                     "%ld wake units now, %ld wake stamps per refresh, %ld band refreshes",
-                     g_frames, (long)(g_passMs * 1000 / g_frames), (long)(g_passMaxMs * 1000),
-                     (long)(g_fxMs * 1000 / g_frames), g_waterCells / g_frames, g_rectArea / g_frames,
-                     g_wakeShips, g_refreshes ? g_wakeStamps / g_refreshes : 0, g_refreshes);
-            g_lastReport = tick;
-            g_frames = g_waterCells = g_rectArea = g_wakeStamps = g_refreshes = 0;
-            g_passMs = g_passMaxMs = g_fxMs = 0;
         }
     }
 
