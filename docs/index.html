@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hardware Mouse Cursor for Red Alert 2 and Yuri's Revenge</title>
-<meta name="description" content="Free hardware mouse cursor for Red Alert 2, Yuri's Revenge and Mental Omega. The pointer moves at your mouse poll rate, not the game frame rate. No patched exe.">
+<meta name="description" content="Free hardware mouse cursor for Red Alert 2, Yuri's Revenge and Mental Omega. The pointer moves at your mouse poll rate, not the game frame rate. No patched exe. Also adds smooth scrolling, animated water and upscaling.">
 <link rel="canonical" href="https://gitterebi.github.io/ra2-enhancements/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://gitterebi.github.io/ra2-enhancements/">
 <meta property="og:title" content="Hardware Mouse Cursor for Red Alert 2 and Yuri's Revenge">
-<meta property="og:description" content="Free open source add-on that replaces the blitted RA2 cursor with a real Windows cursor, so the pointer stops lagging behind your mouse. Also adds WASD scrolling, game speed keys and quick save.">
+<meta property="og:description" content="Free open source add-on that replaces the blitted RA2 cursor with a real Windows cursor, so the pointer stops lagging behind your mouse. Also adds smooth WASD scrolling, animated water, upscaling with clickable menus, attack move, quick save and game speed keys.">
 <meta property="og:site_name" content="RA2 Enhancements">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#11161d">
@@ -22,7 +22,7 @@
   "alternateName": "RA2 HWCursor",
   "applicationCategory": "GameApplication",
   "operatingSystem": "Windows",
-  "description": "A hardware mouse cursor, WASD map scrolling, game speed keys and quick save for Command & Conquer: Red Alert 2, Yuri's Revenge and Mental Omega.",
+  "description": "A hardware mouse cursor, smooth WASD scrolling, animated water, upscaling, attack move, quick save and game speed keys for Command & Conquer: Red Alert 2, Yuri's Revenge and Mental Omega.",
   "url": "https://gitterebi.github.io/ra2-enhancements/",
   "downloadUrl": "https://github.com/gitTerebi/ra2-enhancements/releases",
   "license": "https://opensource.org/licenses/MIT",
@@ -60,6 +60,11 @@
       "@type": "Question",
       "name": "Does replacing dsound.dll break the game audio?",
       "acceptedAnswer": { "@type": "Answer", "text": "No. The dsound.dll in this project forwards all twelve DirectSound exports to the real dsound.dll in C:\\Windows\\SysWOW64, so audio behaves exactly as before. It only exists because vanilla Red Alert 2 has no mod loader." }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I turn on animated water?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Run RA2Video.exe, tick Animated water, click Apply and restart the game. The checkbox writes waterfx=true to ddraw.ini, and it needs WasdScroll.dll in the game folder." }
     },
     {
       "@type": "Question",
@@ -201,6 +206,26 @@ footer { padding: 40px 0 60px; color: var(--muted); font-size: 14px; }
 footer p { max-width: 46em; }
 .note { font-size: 13px; color: var(--muted); }
 
+section { scroll-margin-top: 12px; }
+.toc { font-size: 14px; }
+.toc-title { font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 0 0 10px; }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc a { display: block; color: var(--muted); text-decoration: none; padding: 5px 0 5px 12px; border-left: 2px solid var(--line); }
+.toc a:hover { color: var(--text); }
+.toc a.active { color: var(--accent); border-left-color: var(--accent); }
+.toc .dl { margin-top: 18px; }
+@media (min-width: 1200px) {
+  body { padding-right: 240px; }
+  .toc { position: fixed; top: 0; right: 0; width: 240px; height: 100vh; overflow-y: auto; padding: 64px 24px 24px; border-left: 1px solid var(--line); background: var(--bg); }
+  .toc .wrap { padding: 0; }
+}
+@media (max-width: 1199px) {
+  .toc { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  .toc-title, .toc .dl { display: none; }
+  .toc ul { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  .toc a { border-left: none; padding: 2px 0; }
+}
+
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --bg: #ffffff;
@@ -224,8 +249,8 @@ footer p { max-width: 46em; }
   <div class="wrap">
     <p class="eyebrow">Free and open source</p>
     <h1>Hardware mouse cursor for Red&nbsp;Alert&nbsp;2 and Yuri's&nbsp;Revenge</h1>
-    <p class="lede">Red Alert 2 paints its mouse cursor into the frame, so the pointer only moves when the game draws. This add-on gives you a <strong>real Windows cursor</strong> that moves at your mouse poll rate, whatever the game is doing. It also adds WASD map scrolling, game speed keys and quick save.</p>
-    <p class="lede">It works on Red Alert 2, Yuri's Revenge and <strong>Mental Omega</strong>. There is no launcher and no patched game exe. You copy a few DLL files into your game folder, and you delete them to uninstall.</p>
+    <p class="lede">Red Alert 2 paints its mouse cursor into the frame, so the pointer only moves when the game draws. This add-on gives you a <strong>real Windows cursor</strong> that moves at your mouse poll rate, whatever the game is doing. It also adds smooth WASD scrolling, <strong>animated water</strong>, upscaling with clickable menus, attack move, quick save and game speed keys.</p>
+    <p class="lede">It works on Red Alert 2, Yuri's Revenge, <strong>Mental Omega</strong> and C&amp;C Reloaded. There is no launcher and no patched game exe. You extract one zip into your game folder, and you delete the files to uninstall.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/gitTerebi/ra2-enhancements/releases">Download</a>
       <a class="btn" href="https://github.com/gitTerebi/ra2-enhancements">Source on GitHub</a>
@@ -234,6 +259,22 @@ footer p { max-width: 46em; }
     <p class="meta">MIT licence. 32-bit Windows, matching the game. No game content is included, so you need your own copy of the game.</p>
   </div>
 </header>
+
+<nav class="toc" aria-label="On this page">
+  <div class="wrap">
+    <p class="toc-title">On this page</p>
+    <ul>
+      <li><a href="#why">Why the cursor lags</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#water">Animated water</a></li>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#keys">Keys</a></li>
+      <li><a href="#compatibility">Compatibility</a></li>
+      <li><a href="#faq">Questions</a></li>
+    </ul>
+    <p class="dl"><a class="btn primary" href="https://github.com/gitTerebi/ra2-enhancements/releases/latest">Download</a></p>
+  </div>
+</nav>
 
 <section id="why">
   <div class="wrap">
@@ -259,43 +300,55 @@ footer p { max-width: 46em; }
 <section id="features">
   <div class="wrap">
     <h2>What is in the download</h2>
-    <p class="sub">Three folders, each independent. Take only the pieces you want, because every DLL works on its own and deleting one leaves the rest running.</p>
+    <p class="sub">One zip holds everything. Each feature is its own DLL, so you can delete any one of them and the rest keep working.</p>
     <div class="cards">
       <div class="card">
         <h3>Hardware cursor</h3>
         <p>A real Windows cursor built from the game's own cursor art, so the pointer never waits for a frame. Ships as <code>HWCursor.dll</code>.</p>
       </div>
       <div class="card">
-        <h3>WASD map scrolling</h3>
-        <p>Smooth sub-pixel map scrolling on W, A, S and D, on top of the arrow keys and edge scroll you already have. Ctrl and Alt are ignored so your hotkeys still work. It is a separate DLL, so leave it out if you do not want it.</p>
+        <h3>Smooth scrolling</h3>
+        <p>W, A, S and D scroll the map in even steps, on top of the arrow keys and edge scroll. Right-drag scrolls faster the further you drag. Frames keep coming while the game works through a long tick, so the camera does not stall. Ctrl and Alt are ignored, so your hotkeys still work.</p>
+      </div>
+      <div class="card">
+        <h3>Animated water</h3>
+        <p>Rivers and seas ripple, ships leave wakes, and the water fades into the shore, in Red Alert 2 and Yuri's Revenge. <a href="#water">See it on and off</a>.</p>
+      </div>
+      <div class="card">
+        <h3>Upscaling with clickable menus</h3>
+        <p>The zip includes <a href="https://github.com/gitTerebi/cnc-ddraw-ra2">cnc-ddraw-ra2</a> with FSR and Lanczos shaders. Menu clicks and sliders land where you point while the game is scaled up. The menus run at 800x600, and missions and loaded saves switch to the resolution you picked.</p>
+      </div>
+      <div class="card">
+        <h3>Settings tool</h3>
+        <p><code>RA2Video.exe</code> sets the game resolution, the window size and the shader chain. It also offers an FPS cap with only the rates your display paces evenly, and a checkbox for animated water.</p>
       </div>
       <div class="card">
         <h3>Game speed keys</h3>
-        <p><kbd>[</kbd> and <kbd>]</kbd> step the game speed through seven steps from the stock 30&nbsp;fps up to 60&nbsp;fps. The chosen step is written to the game ini and read back on the next launch.</p>
+        <p><kbd>[</kbd> and <kbd>]</kbd> step the game through seven speeds from x1 to x2 in single player. The game prints the new speed as a message, and the next launch starts at the same step.</p>
       </div>
       <div class="card">
         <h3>Quick save and quick load</h3>
-        <p><kbd>F5</kbd> saves and <kbd>F9</kbd> loads, in campaign and in skirmish. Two slots rotate, so a damaged save still leaves you the one before it. Both appear in the normal Load menu.</p>
+        <p><kbd>F5</kbd> saves and <kbd>F9</kbd> loads, in campaign and in skirmish. Two slots rotate, so a damaged save still leaves you the one before it. <kbd>F9</kbd> also works on the main menu.</p>
       </div>
       <div class="card">
-        <h3>One voice on select all</h3>
-        <p>Select-all-of-type and select-all-combatants used to make every unit shout its select line at once, which clipped the mix. Now one unit answers, the same as a band-box selection.</p>
-      </div>
-      <div class="card">
-        <h3>Shift queue five</h3>
-        <p>Shift-click a sidebar cameo to queue five of that unit, and shift right-click to remove five. This stays off in Mental Omega, which already does it.</p>
+        <h3>Attack move</h3>
+        <p>Press <kbd>F</kbd> and click the ground, and your units fight everything on the way. In campaign and skirmish they also chase enemies near their path, stop at weapon range to fight, and pick the enemy closest to where you clicked.</p>
       </div>
       <div class="card">
         <h3>Healers escort the group</h3>
-        <p>The stock game sends a Repair IFV straight at the enemy when you attack. Now every healer in the selection guards an armed unit from the same selection instead, spread across the width of your army.</p>
+        <p>The stock game sends a Repair IFV straight at the enemy when you attack. Now every healer in the selection guards an armed unit instead, spread across the width of your army, also in waypoint mode. Healers on guard leave civilian cars alone.</p>
       </div>
       <div class="card">
         <h3>Spawner units fight on Guard Area</h3>
-        <p>Aircraft Carriers, Dreadnoughts and V3 Launchers pick their own targets on Guard Area, at full weapon range and across movement zones, so a ship can finally hit a land target. Campaign and skirmish only.</p>
+        <p>Aircraft Carriers, Dreadnoughts and V3 Launchers pick their own targets on Guard Area, at full weapon range and across movement zones, and hold their position instead of chasing. Campaign and skirmish only.</p>
       </div>
       <div class="card">
-        <h3>Resolution tool</h3>
-        <p><code>RA2Video.exe</code> writes the render resolution to the game inis and the window size, position and shader chain to <code>ddraw.ini</code>, for anyone running cnc-ddraw.</p>
+        <h3>Campaign fixes</h3>
+        <p>Mission start saves load with working controls, and Mental Omega mission saves get the mission name. In a Yuri's Revenge campaign the game prints the difficulty after a mission starts, restarts or loads.</p>
+      </div>
+      <div class="card">
+        <h3>Smaller fixes</h3>
+        <p>Select-all makes one unit answer instead of every unit at once. Shift-click a sidebar cameo to queue five, and shift right-click to remove five. Shift queue stays off in mods that already do it.</p>
       </div>
     </div>
   </div>
@@ -322,22 +375,49 @@ footer p { max-width: 46em; }
 <section id="install">
   <div class="wrap">
     <h2>Install</h2>
-    <p class="sub">Download the zip and copy files into your game folder, the one holding <code>gamemd.exe</code> or <code>game.exe</code>. The same files work on unmodded Red Alert 2 and Yuri's Revenge and on Syringe mods such as Mental Omega and C&amp;C Reloaded.</p>
+    <p class="sub">The same files work on unmodded Red Alert 2 and Yuri's Revenge and on Syringe mods such as Mental Omega and C&amp;C Reloaded.</p>
+    <ol class="plain">
+      <li><a href="https://github.com/gitTerebi/ra2-enhancements/releases/latest">Download the latest zip</a>.</li>
+      <li>Extract everything into your game folder, the one holding <code>gamemd.exe</code> or <code>game.exe</code>. Let it replace <code>ddraw.dll</code> and <code>ddraw.ini</code>.</li>
+      <li>Run <code>RA2Video.exe</code> once, pick a window size, and tick <strong>Animated water</strong> if you want it.</li>
+    </ol>
+    <p><strong>CnCNet client mods</strong> such as C&amp;C Reloaded copy their own <code>ddraw.dll</code> back when you save the client's settings. Copy this <code>ddraw.dll</code> over <code>Resources\Compatibility\DLL\cnc-ddraw.dll</code> as well, and pick CnC-DDRAW as the renderer in the client.</p>
 
     <div class="tbl scroller">
       <table>
-        <caption>Any install, with or without Syringe</caption>
-        <thead><tr><th>What you want</th><th>Files to copy</th></tr></thead>
+        <caption>Taking only some features</caption>
+        <thead><tr><th>What you want</th><th>Files to keep</th></tr></thead>
         <tbody>
           <tr><td>Hardware cursor</td><td><code>dsound.dll</code> + <code>HWCursor.dll</code></td></tr>
-          <tr><td>WASD scrolling</td><td><code>dsound.dll</code> + <code>WasdScroll.dll</code></td></tr>
-          <tr><td>Speed keys, quick save and the engine fixes</td><td><code>dsound.dll</code> + <code>RA2Enhancements.dll</code></td></tr>
-          <tr><td>Everything</td><td><code>dsound.dll</code> and all three feature DLLs</td></tr>
+          <tr><td>Smooth scrolling and animated water</td><td><code>dsound.dll</code> + <code>WasdScroll.dll</code></td></tr>
+          <tr><td>Speed keys, quick save, attack move and the unit fixes</td><td><code>dsound.dll</code> + <code>RA2Enhancements.dll</code></td></tr>
+          <tr><td>Upscaling</td><td><code>ddraw.dll</code>, <code>ddraw.ini</code>, <code>Shaders</code> and <code>RA2Video.exe</code></td></tr>
         </tbody>
       </table>
     </div>
     <p class="note"><code>dsound.dll</code> is the loader. The game statically imports DirectSound, which means Windows loads this file from the folder holding the game exe, whichever launcher started it. It forwards all twelve DirectSound exports to the real <code>C:\Windows\SysWOW64\dsound.dll</code>, so your audio is untouched. At the start of the game's main function, after Syringe has set up any mod, it loads whichever feature DLLs it finds beside it.</p>
-    <p class="note"><code>campaignspeed.log</code> in the game folder lists what loaded. To uninstall anything, delete its files.</p>
+    <p class="note"><code>campaignspeed.log</code> in the game folder lists every feature and says why any stayed off. To uninstall anything, delete its files.</p>
+  </div>
+</section>
+
+<section id="keys">
+  <div class="wrap">
+    <h2>Keys</h2>
+    <p class="sub">Every key is a normal game hotkey. Rebind it in the game's Keyboard options, the same as any stock command.</p>
+    <div class="tbl scroller">
+      <table>
+        <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Scroll the map</td></tr>
+          <tr><td>Right-drag</td><td>Scroll the map, faster the further you drag</td></tr>
+          <tr><td><kbd>F</kbd></td><td>Attack move: click the ground to move there and fight on the way</td></tr>
+          <tr><td><kbd>F5</kbd></td><td>Quick save</td></tr>
+          <tr><td><kbd>F9</kbd></td><td>Quick load, also from the main menu</td></tr>
+          <tr><td><kbd>[</kbd> and <kbd>]</kbd></td><td>Game speed down and up, single player only</td></tr>
+          <tr><td>Shift-click a cameo</td><td>Queue five, or remove five with shift right-click</td></tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </section>
 
@@ -348,8 +428,9 @@ footer p { max-width: 46em; }
       <li><strong>Tested against</strong> Steam Yuri's Revenge 1.001 (<code>gamemd.exe</code>), Red Alert 2 (<code>game.exe</code>), Mental Omega through Syringe 0.7.3.0, and C&amp;C Reloaded 2.7.0 with Ares and Phobos, from both its client and its randomizer.</li>
       <li><strong>Every DLL checks the exe it lands in</strong> and refuses to patch anything it does not recognise, so a build that does not match your game does nothing rather than crashing.</li>
       <li><strong>Every code write goes through a guard</strong> that leaves a feature switched off if another mod already changed that code, so this sits alongside other patches instead of fighting them.</li>
-      <li><strong>Multiplayer is safe for the cursor and the camera.</strong> Those change drawing and your own view, not game logic or the network protocol. The two features that do change logic, the spawner Guard Area behaviour and the healer escort, are limited to campaign and skirmish or sent as ordinary network events.</li>
-      <li><strong>cnc-ddraw works fine.</strong> If you upscale the game, <a href="https://github.com/gitTerebi/cnc-ddraw-ra2">cnc-ddraw-ra2</a> is a fork whose <code>fixchilds=5</code> keeps the Red Alert 2 menus clickable at a scaled resolution.</li>
+      <li><strong>Multiplayer is safe for the cursor, the camera, the water and the menus.</strong> Those change what your own machine draws, not game logic or the network protocol. The features that change logic either run only in campaign and skirmish, such as game speed, the wider attack move search and spawner Guard Area, or go out as ordinary network events, such as the healer escort and the attack move order.</li>
+      <li><strong>Phobos installs work.</strong> Where Phobos already hooks the same code, the add-ons hook around it instead of switching off.</li>
+      <li><strong>The renderer is cnc-ddraw-ra2.</strong> <a href="https://github.com/gitTerebi/cnc-ddraw-ra2">cnc-ddraw-ra2</a> is a fork of cnc-ddraw whose <code>fixchilds=5</code> keeps the Red Alert 2 menus clickable at a scaled resolution. The zip ships it with a ready <code>ddraw.ini</code>.</li>
     </ul>
   </div>
 </section>
@@ -375,7 +456,11 @@ footer p { max-width: 46em; }
     </details>
     <details>
       <summary>Can I take only the cursor and nothing else?</summary>
-      <p>Yes, and that is the normal case. Each feature is a separate DLL. Copy <code>dsound.dll</code> and <code>HWCursor.dll</code> for the cursor alone, and leave the others out.</p>
+      <p>Yes. Each feature is a separate DLL. Keep <code>dsound.dll</code> and <code>HWCursor.dll</code> for the cursor alone, and leave the others out.</p>
+    </details>
+    <details>
+      <summary>How do I turn on animated water?</summary>
+      <p>Run <code>RA2Video.exe</code>, tick <strong>Animated water</strong>, click Apply and restart the game. The checkbox writes <code>waterfx=true</code> to <code>ddraw.ini</code>, and it needs <code>WasdScroll.dll</code> in the game folder.</p>
     </details>
     <details>
       <summary>Why does the game still feel choppy after I install this?</summary>
@@ -394,6 +479,19 @@ footer p { max-width: 46em; }
     <p>This project is not affiliated with or endorsed by EA. Command &amp; Conquer, Red Alert 2 and Yuri's Revenge are trademarks of Electronic Arts. No game content is distributed here, so you need your own copy of the game.</p>
   </div>
 </footer>
+
+<script>
+const tocLinks = [...document.querySelectorAll('.toc ul a')];
+const tocById = new Map(tocLinks.map(a => [a.getAttribute('href').slice(1), a]));
+const tocWatch = new IntersectionObserver(entries => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    tocLinks.forEach(a => a.classList.remove('active'));
+    tocById.get(e.target.id)?.classList.add('active');
+  }
+}, { rootMargin: '-15% 0px -75% 0px' });
+tocById.forEach((a, id) => { const el = document.getElementById(id); if (el) tocWatch.observe(el); });
+</script>
 
 </body>
 </html>
